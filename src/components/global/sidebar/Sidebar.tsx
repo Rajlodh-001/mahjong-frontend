@@ -1,10 +1,17 @@
 import { useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
+import { motion } from "framer-motion";
 import {
-  ChevronDown,
+  BrandMark,
+  useSplashLogoTransition,
+} from "@/components/SplashTransition";
+import './Sidebar.css';
+
+import {
+  // ChevronDown,
   ChevronLeft,
   ChevronRight,
-  ChevronUp,
+  // ChevronUp,
   Plus,
 } from 'lucide-react';
 import {
@@ -35,6 +42,8 @@ const DEFAULT_USER: SidebarUser = {
   initials: 'SM',
 };
 
+
+
 function SidebarDivider() {
   return (
     <div
@@ -56,6 +65,11 @@ export function Sidebar({
   quickActionLabel = 'New Booking',
 }: SidebarProps) {
   const { pathname } = useLocation();
+
+  //for animation
+  const { logoTargetRef, phase } =
+    useSplashLogoTransition();
+
   const sections = filterNavigationByPermission(SIDEBAR_NAVIGATION, canAccess);
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({
     dashboard: true,
@@ -76,7 +90,61 @@ export function Sidebar({
   };
 
   return (
-    <aside
+    <div
+  style={{
+    width: collapsed
+      ? 'var(--sidebar-collapsed-width)'
+      : 'var(--sidebar-width)',
+  }}
+  className="sidebar-theme relative z-30 flex h-[calc(100dvh-1.5rem)] min-h-0 shrink-0 flex-col overflow-visible transition-[width] duration-300 ease-in-out"
+  // className="relative z-30 flex h-[calc(100vh-1.5rem)] shrink-0 flex-col transition-[width] duration-300 ease-in-out"
+>  {/* Brand Logo - Outside the aside border */}
+  {/* <div
+    className={`flex h-16 shrink-0 items-center px-4 bg border bg-amber-100 border-slate-400 mb-2 rounded-xl ${
+      collapsed ? 'justify-center' : ''
+    }`}
+  > */}
+  {/* Previous logo header retained: h-16 with px-4 and centered logo when collapsed. */}
+  <div
+  className={`sidebar-brand-header flex h-12 shrink-0 items-center gap-2.5 px-2.5 ${
+    collapsed ? 'justify-center px-0' : ''
+  }`}
+>
+    <motion.div
+      ref={logoTargetRef}
+      initial={false}
+      animate={{
+        opacity: phase === 'complete' ? 1 : 0,
+      }}
+      transition={{ duration: 0.15 }}
+      className="sidebar-brand-mark flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-white"
+    >
+      <BrandMark />
+    </motion.div>
+    {!collapsed && (
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-xs font-semibold text-[var(--text-primary)]">
+          {user.name}
+        </p>
+        <p className="truncate text-[10px] text-[var(--text-muted)]">
+          {user.role}
+        </p>
+      </div>
+    )}
+    <button
+      type="button"
+      onClick={onToggleCollapse}
+      aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+      className="sidebar-collapse-control flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-[var(--text-secondary)] transition-colors hover:bg-[var(--sidebar-active-bg)]"
+    >
+      {collapsed ? (
+        <ChevronRight className="h-3.5 w-3.5" />
+      ) : (
+        <ChevronLeft className="h-3.5 w-3.5" />
+      )}
+    </button>
+  </div>
+    {/* <aside
       style={{
         width: collapsed
           ? 'var(--sidebar-collapsed-width)'
@@ -86,8 +154,16 @@ export function Sidebar({
         boxShadow: 'var(--shadow-sidebar)',
       }}
       className="relative z-30 flex h-[calc(100vh-1.5rem)] shrink-0 flex-col rounded-[var(--radius-sidebar)] border-[0.5px] px-4 py-5 backdrop-blur-2xl transition-[width] duration-300 ease-in-out select-none"
-    >
-      {/* Floating Collapse / Expand Toggle Button (Figma edge pill) */}
+    > */}
+    <aside
+  style={{
+    backgroundColor: 'var(--sidebar-bg)',
+    borderColor: 'var(--sidebar-border)',
+    boxShadow: 'var(--shadow-sidebar)',
+  }}
+  className="relative flex min-h-0 flex-1 flex-col overflow-visible rounded-[var(--radius-sidebar)] border-[0.5px] px-4 py-5 backdrop-blur-2xl select-none"
+>
+      {/* Previous floating collapse control retained as the header control above:
       <button
         type="button"
         onClick={onToggleCollapse}
@@ -98,15 +174,12 @@ export function Sidebar({
         }}
         className="absolute top-12 -right-3 z-40 flex h-6 w-6 cursor-pointer items-center justify-center rounded-full border text-[var(--text-secondary)] shadow-sm transition-colors hover:text-[var(--text-primary)]"
       >
-        {collapsed ? (
-          <ChevronRight className="h-3.5 w-3.5" />
-        ) : (
-          <ChevronLeft className="h-3.5 w-3.5" />
-        )}
+        {collapsed ? <ChevronRight className="h-3.5 w-3.5" /> : <ChevronLeft className="h-3.5 w-3.5" />}
       </button>
+      */}
 
       {/* User / Tenant Profile Header */}
-      <div
+      {/* <div
         className={`flex items-center gap-3 px-1 ${
           collapsed ? 'justify-center' : ''
         }`}
@@ -127,19 +200,73 @@ export function Sidebar({
             </p>
           </div>
         )}
-      </div>
+      </div> */}
+            {/* User / Tenant Profile Header */}
+
+{/* Brand Logo - Always at the top of the sidebar */}
+{/* <div className="mb-4 flex items-center gap-3 px-1">
+  <motion.div
+    ref={logoTargetRef}
+    initial={false}
+    animate={{
+      opacity: phase === "complete" ? 1 : 0,
+    }}
+    transition={{ duration: 0.15 }}
+    style={{
+      borderColor: "var(--sidebar-border)",
+    }}
+    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-neutral-900 text-white shadow-sm"
+  >
+    <BrandMark />
+  </motion.div>
+</div> */}
+
+{/* User / Tenant Profile Header */}
+<div
+  className={`sidebar-user-profile flex items-center gap-3 px-1 ${
+    collapsed ? "justify-center" : ""
+  }`}
+>
+  {/* Restore SM User Avatar */}
+  <div
+    style={{
+      borderColor: "var(--sidebar-border)",
+    }}
+    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border bg-[var(--color-primary-soft)] text-sm font-semibold text-[var(--color-primary)]"
+  >
+    {user.initials}
+  </div>
+
+  {!collapsed && (
+    <div className="min-w-0">
+      <p className="truncate text-[11px] font-medium tracking-[0.4px] text-[var(--text-muted)] uppercase">
+        {user.role}
+      </p>
+
+      <p className="truncate text-sm font-semibold text-[var(--text-primary)]">
+        {user.name}
+      </p>
+    </div>
+  )}
+</div>
 
       <SidebarDivider />
 
       {/* Scrollable Navigation Sections */}
-      <nav
+      {/* <nav
         className={`flex-1 space-y-5 pb-2 ${
           collapsed
             ? 'overflow-visible pr-0.5'
-            // : 'sidebar-scroll overflow-y-auto overflow-x-hidden pr-2.5'
              : 'sidebar-scroll -mx-2.5 overflow-y-auto overflow-x-hidden px-4'
         }`}
-      >
+      > */}
+      <nav
+  className={`min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain pb-2 ${
+    collapsed
+      ? 'overflow-x-visible pr-0.5'
+      : 'sidebar-scroll -mx-2.5 overflow-x-hidden px-4'
+  }`}
+>
         {sections.map((section) => (
           <div key={section.id} className="space-y-1.5">
             {collapsed && section.id !== 'main' ? (
@@ -150,7 +277,7 @@ export function Sidebar({
                   collapsed ? 'text-center' : 'px-3'
                 }`}
               >
-                {section.title}
+                {section.id === 'management' ? 'Apps' : section.title}
               </p>
             )}
 
@@ -222,6 +349,8 @@ export function Sidebar({
                       type="button"
                       onClick={() => toggleGroup(item.id)}
                       title={collapsed ? item.label : undefined}
+                      aria-expanded={isExpanded}
+                      data-active={active}
                       style={
                         active
                           ? {
@@ -231,7 +360,7 @@ export function Sidebar({
                           : undefined
                       }
                       className={`relative flex w-full cursor-pointer items-center gap-3.5 overflow-hidden rounded-[12px] border-[0.5px] px-3.5 py-3 text-sm font-medium transition-all ${
-                        collapsed ? 'justify-center px-0' : 'justify-between'
+                        collapsed ? 'justify-center px-0' : 'justify-start'
                       } ${
                         active
                           ? 'border-[var(--sidebar-active-border)] text-[var(--text-primary)]'
@@ -248,19 +377,15 @@ export function Sidebar({
                           }}
                         />
                       )}
-                      <span className="relative z-10 flex items-center gap-3.5">
+                      <span className="sidebar-parent-label relative z-10 flex items-center gap-3.5">
+                        <ChevronRight
+                          className={`sidebar-tree-caret shrink-0 transition-transform ${
+                            isExpanded ? 'rotate-90' : ''
+                          }`}
+                        />
                         <Icon className="h-5 w-5 shrink-0" />
                         {!collapsed && <span>{item.label}</span>}
                       </span>
-                      {!collapsed && (
-                        <span className="relative z-10 text-[var(--text-muted)]">
-                          {isExpanded ? (
-                            <ChevronUp className="h-4 w-4" />
-                          ) : (
-                            <ChevronDown className="h-4 w-4" />
-                          )}
-                        </span>
-                      )}
                     </button>
 
                     {/* Open State: Inline Tree Submenu */}
@@ -269,14 +394,14 @@ export function Sidebar({
                         <span
                           aria-hidden="true"
                           style={{ backgroundColor: 'var(--sidebar-tree-line)' }}
-                          className="absolute top-0 bottom-3 left-0 w-px"
+                          className="sidebar-submenu-guide absolute top-0 bottom-3 left-0 w-px"
                         />
                         {item.children.map((child) => (
                           <div key={child.id} className="relative">
                             <span
                               aria-hidden="true"
                               style={{ borderColor: 'var(--sidebar-tree-line)' }}
-                              className="absolute top-1/2 -left-4 h-3 w-3.5 -translate-y-full rounded-bl-md border-b border-l"
+                              className="sidebar-submenu-branch absolute top-1/2 -left-4 h-3 w-3.5 -translate-y-full rounded-bl-md border-b border-l"
                             />
                             <NavLink
                               to={child.to}
@@ -354,7 +479,7 @@ export function Sidebar({
       </nav>
 
       {/* Bottom Quick Action / Promo Block */}
-      <div className="mt-4 pt-2">
+      <div className="sidebar-quick-action mt-4 shrink-0 pt-2">
         {collapsed ? (
           <button
             type="button"
@@ -376,7 +501,7 @@ export function Sidebar({
               backgroundColor: 'var(--sidebar-active-bg)',
               borderColor: 'var(--sidebar-border)',
             }}
-            className="rounded-[20px] border-[0.5px] p-4 text-center"
+            className="sidebar-quick-action-card rounded-[20px] border-[0.5px] p-4 text-center"
           >
             <p className="text-sm font-semibold text-[var(--text-primary)]">
               Let&apos;s start!
@@ -401,5 +526,6 @@ export function Sidebar({
         )}
       </div>
     </aside>
+    </div>
   );
 }
