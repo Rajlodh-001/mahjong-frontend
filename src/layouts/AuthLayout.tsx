@@ -1,0 +1,29 @@
+import { Suspense } from 'react';
+import { Outlet } from 'react-router-dom';
+import { Card, ErrorBoundary, PageSkeleton, ThemeToggle } from '@/components';
+
+export function AuthLayout() {
+  return (
+    <div className="relative flex min-h-screen items-center justify-center bg-[var(--bg-canvas)] p-4">
+      <div className="absolute top-4 right-4">
+        <ThemeToggle />
+      </div>
+      <Card className="w-full max-w-md p-6">
+        <div className="mb-6 flex items-center gap-2.5">
+          <div className="flex h-8 w-8 items-center justify-center rounded-[var(--radius-sm)] bg-[var(--color-primary)] text-sm font-bold text-[var(--color-primary-foreground)]">
+            M
+          </div>
+          <div>
+            <p className="typo-h3">Margaery</p>
+            <p className="typo-caption">Parlor Booking & Management</p>
+          </div>
+        </div>
+        <ErrorBoundary level="screen">
+          <Suspense fallback={<PageSkeleton />}>
+            <Outlet />
+          </Suspense>
+        </ErrorBoundary>
+      </Card>
+    </div>
+  );
+}

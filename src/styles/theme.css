@@ -1,0 +1,223 @@
+/* ==========================================================================
+   Margaery Frontend Design Tokens
+   Global Warm Amber / Rose / Espresso Theme (Aligned with Figma Sidebar)
+   ========================================================================== */
+
+:root {
+  /* Typography */
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
+    sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco,
+    Consolas, monospace;
+
+  /* Layout Dimensions */
+  --sidebar-width: 16rem;
+  --sidebar-collapsed-width: 6.5rem;
+  --topbar-height: 3.75rem;
+  --content-max-width: 82rem;
+  --radius-sm: 0.375rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.75rem;
+  --radius-sidebar: 1.75rem;
+
+  /* Light Mode Surfaces (Toned-Down Warm Stone — Less Glare) */
+  --bg-canvas: #efe9e3;
+  --bg-surface: #f7f3ef;
+  --bg-card: #faf7f4;
+  --bg-muted: #e5ddd5;
+  --bg-hover: #dcd2c8;
+
+  /* Light Mode Text (High-Contrast Warm Ink) */
+  --text-primary: #1c1917;
+  --text-secondary: #44403c;
+  --text-muted: #57534e;
+  --text-inverse: #ffffff;
+
+  /* Light Mode Borders */
+  --border-default: rgba(28, 25, 23, 0.14);
+  --border-strong: rgba(28, 25, 23, 0.28);
+
+  /* Brand Primary (Rich Burnt Amber) & Secondary Accent (Deep Plum-Rose) */
+  --color-primary: #c25e12;
+  --color-primary-hover: #a34d0d;
+  --color-primary-foreground: #ffffff;
+  --color-primary-soft: rgba(194, 94, 18, 0.14);
+
+  --color-accent: #8e4474;
+  --color-accent-soft: rgba(142, 68, 116, 0.14);
+
+  /* Icons */
+  --icon-primary: #1c1917;
+  --icon-muted: #57534e;
+  --icon-accent: #c25e12;
+
+  /* Semantic Status & Chip Colors */
+  --color-success: #2f7a32;
+  --color-success-soft: rgba(47, 122, 50, 0.16);
+  --color-warning: #b45309;
+  --color-warning-soft: rgba(180, 83, 9, 0.16);
+  --color-danger: #b91c1c;
+  --color-danger-soft: rgba(185, 28, 28, 0.14);
+  --color-info: #0369a1;
+  --color-info-soft: rgba(3, 105, 161, 0.14);
+
+  /* Data Table Tokens */
+  --table-header-bg: #e9e1d9;
+  --table-row-hover: #f2ece6;
+  --table-row-selected: rgba(194, 94, 18, 0.12);
+  --table-border: rgba(28, 25, 23, 0.12);
+
+  /* ApexCharts Palette (Warm Amber -> Rose -> Sage -> Gold -> Terracotta) */
+  --chart-1: #c25e12;
+  --chart-2: #8e4474;
+  --chart-3: #2f7a32;
+  --chart-4: #b45309;
+  --chart-5: #b91c1c;
+  --chart-grid: rgba(28, 25, 23, 0.12);
+
+  /* Sidebar Glass & Accent Tokens (Light Mode — Toned Parchment Glass) */
+  --sidebar-bg: rgba(236, 224, 214, 0.88);
+  --sidebar-border: rgba(120, 90, 75, 0.24);
+  --sidebar-active-bg: rgba(28, 25, 23, 0.08);
+  --sidebar-active-border: rgba(194, 94, 18, 0.35);
+  --sidebar-glow: rgba(194, 94, 18, 0.16);
+  --sidebar-divider: rgba(28, 25, 23, 0.18);
+  --sidebar-tree-line: rgba(28, 25, 23, 0.22);
+  --sidebar-cta-from: #c25e12;
+  --sidebar-cta-to: #a34d0d;
+  --sidebar-cta-shadow: 0 4px 12px rgba(163, 77, 13, 0.28);
+
+  /* Shadows */
+  --shadow-sm: 0 1px 2px 0 rgba(67, 44, 44, 0.06);
+  --shadow-md: 0 6px 16px -4px rgba(67, 44, 44, 0.1);
+  --shadow-sidebar: 0 32px 48px -20px rgba(102, 37, 0, 0.22);
+}
+
+.dark {
+  /* Dark Mode Surfaces (Warm Espresso / Plum-Black Harmony) */
+  --bg-canvas: #0d070a;
+  --bg-surface: #150c10;
+  --bg-card: #1c1016;
+  --bg-muted: #26171f;
+  --bg-hover: #321f29;
+
+  /* Dark Mode Text */
+  --text-primary: #faf5f2;
+  --text-secondary: rgba(255, 255, 255, 0.68);
+  --text-muted: rgba(255, 255, 255, 0.42);
+  --text-inverse: #150c10;
+
+  /* Dark Mode Borders */
+  --border-default: rgba(184, 110, 159, 0.2);
+  --border-strong: rgba(184, 110, 159, 0.4);
+
+  /* Brand Primary (Warm Amber) & Secondary Accent (Dusty Rose) */
+  --color-primary: #e58025;
+  --color-primary-hover: #f29642;
+  --color-primary-foreground: #ffffff;
+  --color-primary-soft: rgba(229, 128, 37, 0.18);
+
+  --color-accent: #c982b1;
+  --color-accent-soft: rgba(184, 110, 159, 0.2);
+
+  /* Icons */
+  --icon-primary: #faf5f2;
+  --icon-muted: rgba(255, 255, 255, 0.48);
+  --icon-accent: #e58025;
+
+  /* Semantic Status & Chip Colors */
+  --color-success: #7fba7a;
+  --color-success-soft: rgba(127, 186, 122, 0.16);
+  --color-warning: #edb66e;
+  --color-warning-soft: rgba(237, 182, 110, 0.16);
+  --color-danger: #f27457;
+  --color-danger-soft: rgba(222, 97, 46, 0.18);
+  --color-info: #5cc8ff;
+  --color-info-soft: rgba(92, 200, 255, 0.16);
+
+  /* Data Table Tokens */
+  --table-header-bg: #1a0f14;
+  --table-row-hover: rgba(255, 255, 255, 0.03);
+  --table-row-selected: rgba(229, 128, 37, 0.12);
+  --table-border: rgba(184, 110, 159, 0.16);
+
+  /* ApexCharts Palette */
+  --chart-1: #e58025;
+  --chart-2: #c982b1;
+  --chart-3: #7fba7a;
+  --chart-4: #edb66e;
+  --chart-5: #de612e;
+  --chart-grid: rgba(255, 255, 255, 0.08);
+
+  /* Sidebar Glass & Accent Tokens (Dark Mode — Figma Match) */
+  --sidebar-bg: rgba(15, 9, 12, 0.72);
+  --sidebar-border: rgba(184, 110, 159, 0.45);
+  --sidebar-active-bg: rgba(255, 255, 255, 0.04);
+  --sidebar-active-border: rgba(184, 110, 159, 0.65);
+  --sidebar-glow: rgba(204, 139, 139, 0.35);
+  --sidebar-divider: rgba(204, 139, 139, 0.28);
+  --sidebar-tree-line: rgba(255, 255, 255, 0.18);
+  --sidebar-cta-from: #e0822d;
+  --sidebar-cta-to: #893027;
+  --sidebar-cta-shadow: 0 4px 12px rgba(168, 82, 5, 0.35);
+
+  /* Shadows */
+  --shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.4);
+  --shadow-md: 0 8px 20px -4px rgba(0, 0, 0, 0.55);
+  --shadow-sidebar: 0 64px 64px -32px rgba(41, 15, 0, 0.56);
+}
+
+/* ==========================================================================
+   Typography Classes (Consistent Scale Across Screens & Components)
+   ========================================================================== */
+
+.typo-h1 {
+  font-size: 1.5rem;
+  line-height: 2rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+}
+
+.typo-h2 {
+  font-size: 1.25rem;
+  line-height: 1.75rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--text-primary);
+}
+
+.typo-h3 {
+  font-size: 1rem;
+  line-height: 1.5rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.typo-body {
+  font-size: 0.875rem;
+  line-height: 1.375rem;
+  font-weight: 400;
+  color: var(--text-secondary);
+}
+
+.typo-label {
+  font-size: 0.8125rem;
+  line-height: 1.25rem;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.typo-caption {
+  font-size: 0.75rem;
+  line-height: 1rem;
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+.typo-mono {
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  line-height: 1.25rem;
+  color: var(--text-secondary);
+}

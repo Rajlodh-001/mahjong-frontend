@@ -1,0 +1,757 @@
+import { useState } from 'react';
+import toast from 'react-hot-toast';
+import { Copy, Plus, UserPlus } from 'lucide-react';
+import { useAppSelector } from '@/app/hooks';
+import {
+  Badge,
+  Button,
+  Card,
+  DataTable,
+  DateTimeButton,
+  Dropdown,
+  PageHeader,
+  Tabs,
+  type DataTableColumn,
+  type DataTableFilter,
+} from '@/components';
+import { BookingFlowModal, useBookings } from '@/modules/bookings';
+import { TableAllotmentDrawer, useTablesMap } from '@/modules/tables';
+import type {
+  BookingRecord,
+  MahjongFormat,
+  SkillLevel,
+} from '@/utils/data/bookings/list/bookingsData';
+
+export default function ManagementBookingsScreen() {
+  const {
+    records,
+    openTables,
+    waitlist,
+    filterFormat,
+    filterSkill,
+    modalOpen,
+    openModal,
+    closeModal,
+    setFormat,
+    setSkill,
+    submitNewBooking,
+    reserveOpenSeat,
+    recordPayment,
+    joinWaitlist,
+  } = useBookings();
+
+  const allTables = useAppSelector((state) => state.tables.tables);
+  const {
+    slots,
+    selectedTable,
+    openTableDrawer,
+    closeTableDrawer,
+    toggleMaintenance,
+    allotTable,
+  } = useTablesMap();
+
+  // Isolated filters for Section 1: Quick Floor View
+  const [floorDate, setFloorDate] = useState('2026-12-09');
+  const [floorSlotId, setFloorSlotId] = useState('slot-2');
+  const floorTables = allTables.filter((t) => t.slotId === floorSlotId);
+
+  // Isolated filters for Section 2: Available Tables
+  const [selectedDate, setSelectedDate] = useState('2026-12-09');
+  const [tableSlotId, setTableSlotId] = useState('slot-2');
+  const availableSectionTables =
+    tableSlotId === 'all'
+      ? allTables
+      : allTables.filter((t) => t.slotId === tableSlotId);
+  const [tableTypeFilter, setTableTypeFilter] = useState<'All' | 'Normal' | 'VIP'>('All');
+  const [openCloseFilter, setOpenCloseFilter] = useState<'All' | 'Free' | 'Open' | 'Private'>('All');
+  const [activeTab, setActiveTab] = useState<'tables' | 'all' | 'open' | 'waitlist'>('tables');
+
+  const columns: DataTableColumn<BookingRecord>[] = [
+    {
+      key: 'ref',
+      header: 'Ref',
+      sticky: 'left',
+      sortValue: (r) => r.ref,
+      render: (r) => <span className="typo-mono font-medium">{r.ref}</span>,
+    },
+    {
+      key: 'host',
+      header: 'Player / Host',
+      sortValue: (r) => r.hostName,
+      render: (r) => {
+        const count =
+          r.seatNumbers && r.seatNumbers.length > 0
+            ? r.seatNumbers.length
+            : r.seatsBooked;
+        const seatLabel = `${count} ${count === 1 ? 'Seat' : 'Seats'}`;
+        return (
+          <div>
+            <p className="font-medium">{r.hostName}</p>
+            <p className="typo-caption">
+              {r.flow === 'private' ? 'Private Table' : 'Open Table'} •{' '}
+              {r.tableName} • {seatLabel}
+            </p>
+          </div>
+        );
+      },
+    },
+    {
+      key: 'format',
+      header: 'Format & Skill',
+      render: (r) => (
+        <div className="flex flex-wrap gap-1.5">
+          <Badge tone="accent">{r.format}</Badge>
+          <Badge tone="neutral">{r.skill}</Badge>
+        </div>
+      ),
+    },
+    {
+      key: 'slot',
+      header: '3-Hour Slot',
+      render: (r) => <span className="text-xs">{r.slotLabel}</span>,
+    },
+    {
+      key: 'seats',
+      header: 'Seats',
+      render: (r) => (
+        <Badge tone={r.seatsBooked >= r.maxSeats ? 'primary' : 'success'}>
+          {r.seatsBooked} / {r.maxSeats}
+        </Badge>
+      ),
+    },
+    {
+      key: 'payment',
+      header: 'Payment',
+      render: (r) => (
+        <Badge
+          tone={
+            r.paymentStatus === 'Successful'
+              ? 'success'
+              : r.paymentStatus === 'Pending'
+                ? 'warning'
+                : 'danger'
+          }
+        >
+          ₹{r.amountInr} • {r.paymentStatus}
+        </Badge>
+      ),
+    },
+    {
+      key: 'actions',
+      header: 'Actions',
+      sticky: 'right',
+      render: (r) => (
+        <div className="flex items-center gap-2">
+          {r.paymentStatus === 'Pending' && (
+            <Button
+              size="sm"
+              onClick={() =>
+                recordPayment({
+                  bookingId: r.id,
+                  paymentMethod: 'UPI',
+                })
+              }
+            >
+              Record Payment
+            </Button>
+          )}
+          {r.whatsappInviteUrl ? (
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => {
+                navigator.clipboard?.writeText(r.whatsappInviteUrl ?? '');
+                toast.success('WhatsApp invite link copied!');
+              }}
+            >
+              <Copy className="h-3.5 w-3.5" />
+              Invite Link
+            </Button>
+          ) : (
+            r.paymentStatus !== 'Pending' && (
+              <span className="typo-caption">
+                {r.paymentMethod ? `Paid (${r.paymentMethod})` : 'Full table'}
+              </span>
+            )
+          )}
+        </div>
+      ),
+    },
+  ];
+
+  const tableFilters: DataTableFilter<BookingRecord>[] = [
+    {
+      key: 'format',
+      label: 'Formats',
+      options: [
+        { label: 'American', value: 'American' },
+        { label: 'Singaporean', value: 'Singaporean' },
+        { label: 'Hong Kong', value: 'Hong Kong' },
+      ],
+      predicate: (r, v) => r.format === v,
+    },
+    {
+      key: 'skill',
+      label: 'Skill Levels',
+      options: [
+        { label: 'Beginner', value: 'Beginner' },
+        { label: 'Intermediate', value: 'Intermediate' },
+        { label: 'Advanced', value: 'Advanced' },
+      ],
+      predicate: (r, v) => r.skill === v,
+    },
+  ];
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Table Bookings & Matchmaking"
+        subtitle="Book private tables, host open tables, join existing seats, or manage waitlists."
+        actions={
+          <Button onClick={openModal}>
+            <Plus className="h-4 w-4" />
+            New Booking
+          </Button>
+        }
+      />
+
+      {/* Staff Quick Floor View — Date + Slot + All 10 Tables at Once */}
+      <Card className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="typo-h3">Quick Floor View (All 10 Tables)</h2>
+            <p className="typo-caption">
+              Filter by date and 3-hour slot — click any table to allot or block.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <DateTimeButton
+              mode="date"
+              size="sm"
+              color="primary"
+              value={floorDate}
+              onChange={setFloorDate}
+            />
+            {slots.map((slot) => (
+              <button
+                key={slot.id}
+                type="button"
+                onClick={() => setFloorSlotId(slot.id)}
+                className={`cursor-pointer rounded-[var(--radius-md)] border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                  floorSlotId === slot.id
+                    ? 'border-[var(--color-primary)] bg-[var(--color-primary-soft)] text-[var(--color-primary)]'
+                    : 'border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                {slot.start}–{slot.end}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {(() => {
+          const normalTables = floorTables.filter(
+            (t) =>
+              t.areaId !== 'vip-suite' && !t.name.toLowerCase().includes('vip'),
+          );
+          const vipTables = floorTables.filter(
+            (t) =>
+              t.areaId === 'vip-suite' || t.name.toLowerCase().includes('vip'),
+          );
+
+          const renderMiniFloorTable = (
+            table: (typeof floorTables)[number],
+            isVip: boolean,
+          ) => {
+            const freeCount = table.seats.filter((s) => s.status === 'free').length;
+            const seatByWind = (wind: 'North' | 'South' | 'West' | 'East') =>
+              table.seats.find((s) => s.wind === wind);
+            const chairClass = (status?: string) =>
+              status === 'free'
+                ? 'border-[var(--color-success)] bg-[var(--color-success-soft)] text-[var(--color-success)]'
+                : status === 'held'
+                  ? 'border-[var(--color-warning)] bg-[var(--color-warning-soft)] text-[var(--color-warning)]'
+                  : status === 'booked'
+                    ? 'border-[var(--color-primary)] bg-[var(--color-primary-soft)] text-[var(--color-primary)]'
+                    : 'border-[var(--border-strong)] bg-[var(--bg-muted)] text-[var(--text-muted)]';
+
+            const north = seatByWind('North');
+            const south = seatByWind('South');
+            const west = seatByWind('West');
+            const east = seatByWind('East');
+
+            return (
+              <button
+                key={table.id}
+                type="button"
+                onClick={() => openTableDrawer(table.id)}
+                className={`group cursor-pointer rounded-[var(--radius-md)] border p-2.5 text-left transition-all ${
+                  isVip
+                    ? 'border-[var(--color-accent)]/50 bg-[var(--color-accent-soft)]/30 hover:border-[var(--color-accent)]'
+                    : 'border-[var(--border-default)] bg-[var(--bg-surface)] hover:border-[var(--color-primary)]'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span className="truncate text-xs font-semibold text-[var(--text-primary)]">
+                    {table.name}
+                  </span>
+                  <span
+                    className={`text-[10px] font-medium ${
+                      table.bookingType === 'maintenance'
+                        ? 'text-[var(--color-danger)]'
+                        : isVip
+                          ? 'text-[var(--color-accent)]'
+                          : 'text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    {table.bookingType === 'maintenance'
+                      ? 'Maint'
+                      : `${freeCount}/4`}
+                  </span>
+                </div>
+
+                <p className="mt-0.5 truncate text-[10px] text-[var(--text-secondary)]">
+                  {table.bookingType === 'maintenance'
+                    ? 'Maintenance'
+                    : freeCount === 4
+                      ? 'Open • Any Format'
+                      : `${table.format} • ${table.skillLevel ?? 'Intermediate'}`}
+                </p>
+
+                {/* Top-down 4-seat floor-plan visual (symmetrical 96x96 geometry) */}
+                <div className="relative mx-auto mt-2 flex h-24 w-24 items-center justify-center">
+                  {/* Top / North Chair */}
+                  <div
+                    title={`North: ${north?.playerName ?? north?.status ?? ''}`}
+                    className={`absolute top-0.5 left-1/2 flex h-4 w-7 -translate-x-1/2 items-center justify-center rounded-t-[4px] rounded-b-[2px] border text-[9px] font-bold ${chairClass(north?.status)}`}
+                  >
+                    N
+                  </div>
+                  {/* Bottom / South Chair */}
+                  <div
+                    title={`South: ${south?.playerName ?? south?.status ?? ''}`}
+                    className={`absolute bottom-0.5 left-1/2 flex h-4 w-7 -translate-x-1/2 items-center justify-center rounded-b-[4px] rounded-t-[2px] border text-[9px] font-bold ${chairClass(south?.status)}`}
+                  >
+                    S
+                  </div>
+                  {/* Left / West Chair */}
+                  <div
+                    title={`West: ${west?.playerName ?? west?.status ?? ''}`}
+                    className={`absolute left-0.5 top-1/2 flex h-7 w-4 -translate-y-1/2 items-center justify-center rounded-l-[4px] rounded-r-[2px] border text-[9px] font-bold ${chairClass(west?.status)}`}
+                  >
+                    W
+                  </div>
+                  {/* Right / East Chair */}
+                  <div
+                    title={`East: ${east?.playerName ?? east?.status ?? ''}`}
+                    className={`absolute right-0.5 top-1/2 flex h-7 w-4 -translate-y-1/2 items-center justify-center rounded-r-[4px] rounded-l-[2px] border text-[9px] font-bold ${chairClass(east?.status)}`}
+                  >
+                    E
+                  </div>
+
+                  {/* Center Table Shape (Rounded Square for Normal, Diamond for VIP) */}
+                  <div
+                    className={`flex items-center justify-center rounded-[var(--radius-sm)] border-2 text-[9px] font-bold transition-transform group-hover:scale-105 ${
+                      isVip
+                        ? 'h-9 w-9 rotate-45 border-[var(--color-accent)] bg-[var(--color-accent-soft)] text-[var(--color-accent)]'
+                        : 'h-11 w-11 border-[var(--border-strong)] bg-[var(--bg-muted)] text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    <span className={isVip ? '-rotate-45' : ''}>
+                      {isVip ? 'VIP' : table.name.replace('Table ', 'T')}
+                    </span>
+                  </div>
+                </div>
+              </button>
+            );
+          };
+
+          return (
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+              {/* 6 Normal Tables (2 rows x 3 cols) */}
+              <div className="space-y-2 lg:col-span-7">
+                <p className="typo-label text-[var(--text-secondary)]">
+                  Main Hall ({normalTables.length})
+                </p>
+                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                  {normalTables.map((t) => renderMiniFloorTable(t, false))}
+                </div>
+              </div>
+
+              {/* 4 VIP Tables (2 rows x 2 cols) */}
+              <div className="space-y-2 lg:col-span-5">
+                <p className="typo-label text-[var(--color-accent)]">
+                  VIP Suite ({vipTables.length} • Full Table Only)
+                </p>
+                <div className="grid grid-cols-2 gap-2.5">
+                  {vipTables.map((t) => renderMiniFloorTable(t, true))}
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+      </Card>
+
+      {/* Below Filter Bar (Isolated for Available Tables) */}
+      <div className="flex flex-wrap items-center gap-2.5">
+        <DateTimeButton
+          mode="date"
+          size="sm"
+          value={selectedDate}
+          onChange={setSelectedDate}
+        />
+        <Dropdown
+          size="sm"
+          value={tableSlotId}
+          onChange={setTableSlotId}
+          options={[
+            { label: 'All Time Slots', value: 'all' },
+            ...slots.map((s) => ({ label: s.label, value: s.id })),
+          ]}
+        />
+        <Dropdown
+          size="sm"
+          value={tableTypeFilter}
+          onChange={(v) => setTableTypeFilter(v as 'All' | 'Normal' | 'VIP')}
+          options={[
+            { label: 'All Table Types', value: 'All' },
+            { label: 'Normal Tables', value: 'Normal' },
+            { label: 'VIP Tables', value: 'VIP' },
+          ]}
+        />
+        <Dropdown
+          size="sm"
+          value={openCloseFilter}
+          onChange={(v) =>
+            setOpenCloseFilter(v as 'All' | 'Free' | 'Open' | 'Private')
+          }
+          options={[
+            { label: 'All Statuses', value: 'All' },
+            { label: 'Free (4/4)', value: 'Free' },
+            { label: 'Open (Joinable)', value: 'Open' },
+            { label: 'Private / Closed', value: 'Private' },
+          ]}
+        />
+        <Dropdown
+          size="sm"
+          color="primary"
+          value={filterFormat}
+          onChange={(v) => setFormat(v as MahjongFormat | 'All')}
+          options={[
+            { label: 'All Formats', value: 'All' },
+            { label: 'American', value: 'American' },
+            { label: 'Singaporean', value: 'Singaporean' },
+            { label: 'Hong Kong', value: 'Hong Kong' },
+          ]}
+        />
+        <Dropdown
+          size="sm"
+          color="accent"
+          value={filterSkill}
+          onChange={(v) => setSkill(v as SkillLevel | 'All')}
+          options={[
+            { label: 'All Skill Levels', value: 'All' },
+            { label: 'Beginner', value: 'Beginner' },
+            { label: 'Intermediate', value: 'Intermediate' },
+            { label: 'Advanced', value: 'Advanced' },
+          ]}
+        />
+      </div>
+
+      <Tabs
+        value={activeTab}
+        onChange={(v) =>
+          setActiveTab(v as 'tables' | 'all' | 'open' | 'waitlist')
+        }
+        options={[
+          {
+            id: 'tables',
+            label: 'Available Tables',
+            badge: availableSectionTables.filter(
+              (t) =>
+                t.bookingType !== 'maintenance' &&
+                t.seats.some((s) => s.status === 'free'),
+            ).length,
+          },
+          { id: 'all', label: 'All Bookings', badge: records.length },
+          { id: 'open', label: 'Flow C: Join Open Tables', badge: openTables.length },
+          { id: 'waitlist', label: 'Waitlist', badge: waitlist.length },
+        ]}
+      />
+
+      {activeTab === 'tables' && (() => {
+        const prioritizedTables = [...availableSectionTables]
+          .filter((t) => {
+            const isVip =
+              t.areaId === 'vip-suite' ||
+              t.name.toLowerCase().includes('vip');
+            const freeCount = t.seats.filter((s) => s.status === 'free').length;
+            if (tableTypeFilter === 'VIP' && !isVip) return false;
+            if (tableTypeFilter === 'Normal' && isVip) return false;
+            if (openCloseFilter === 'Free' && freeCount !== 4) return false;
+            if (
+              openCloseFilter === 'Open' &&
+              !(t.bookingType === 'open' && freeCount > 0)
+            ) {
+              return false;
+            }
+            if (openCloseFilter === 'Private' && t.bookingType !== 'private') {
+              return false;
+            }
+            if (
+              filterFormat !== 'All' &&
+              freeCount < 4 &&
+              t.format !== filterFormat
+            ) {
+              return false;
+            }
+            if (
+              filterSkill !== 'All' &&
+              freeCount < 4 &&
+              (t.skillLevel ?? 'Intermediate') !== filterSkill
+            ) {
+              return false;
+            }
+            return true;
+          })
+          .sort((a, b) => {
+            const aMaint = a.bookingType === 'maintenance' ? -1 : 0;
+            const bMaint = b.bookingType === 'maintenance' ? -1 : 0;
+            if (aMaint !== bMaint) return bMaint - aMaint;
+            const aFree = a.seats.filter((s) => s.status === 'free').length;
+            const bFree = b.seats.filter((s) => s.status === 'free').length;
+            return bFree - aFree;
+          });
+
+        const tableRowColumns: DataTableColumn<(typeof prioritizedTables)[number]>[] = [
+          {
+            key: 'table',
+            header: 'Seats & Table',
+            sticky: 'left',
+            sortValue: (t) => t.name,
+            render: (t) => {
+              const isVip =
+                t.areaId === 'vip-suite' || t.name.toLowerCase().includes('vip');
+              const freeCount = t.seats.filter((s) => s.status === 'free').length;
+              return (
+                <div className="flex items-center gap-3">
+                  <div className="flex items-center gap-1" title="4 Seats (E, S, W, N)">
+                    {t.seats.map((seat) => (
+                      <span
+                        key={seat.id}
+                        title={`${seat.wind}: ${seat.playerName ?? seat.status}`}
+                        className={`h-2.5 w-2.5 rounded-full ${
+                          seat.status === 'free'
+                            ? 'bg-[var(--color-success)]'
+                            : seat.status === 'held'
+                              ? 'bg-[var(--color-warning)]'
+                              : seat.status === 'booked'
+                                ? 'bg-[var(--color-primary)]'
+                                : 'bg-[var(--text-muted)]'
+                        }`}
+                      />
+                    ))}
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-semibold">{t.name}</span>
+                      {isVip && <Badge tone="accent">VIP</Badge>}
+                    </div>
+                    <p className="typo-caption">
+                      {isVip ? 'VIP Suite' : 'Main Hall'} • {freeCount}/4 Free
+                    </p>
+                  </div>
+                </div>
+              );
+            },
+          },
+          {
+            key: 'dateSlot',
+            header: 'Date & Slot',
+            render: (t) => {
+              const rowSlot = slots.find((s) => s.id === t.slotId);
+              return (
+                <div className="text-xs">
+                  <p className="font-medium">{selectedDate}</p>
+                  <p className="typo-caption">
+                    {rowSlot ? `${rowSlot.start}–${rowSlot.end}` : t.slotId}
+                  </p>
+                </div>
+              );
+            },
+          },
+          {
+            key: 'gameDifficulty',
+            header: 'Game Type & Difficulty',
+            render: (t) => {
+              const freeCount = t.seats.filter((s) => s.status === 'free').length;
+              const isMaint = t.bookingType === 'maintenance';
+              return isMaint ? (
+                <Badge tone="danger">Maintenance</Badge>
+              ) : freeCount === 4 ? (
+                <div className="flex flex-wrap gap-1.5">
+                  <Badge tone="success">Any Format</Badge>
+                  <Badge tone="neutral">Any Difficulty</Badge>
+                </div>
+              ) : (
+                <div className="flex flex-wrap gap-1.5">
+                  <Badge tone="accent">{t.format}</Badge>
+                  <Badge tone="neutral">{t.skillLevel ?? 'Intermediate'}</Badge>
+                </div>
+              );
+            },
+          },
+          {
+            key: 'status',
+            header: 'Open / Closed',
+            render: (t) => {
+              const freeCount = t.seats.filter((s) => s.status === 'free').length;
+              const isMaint = t.bookingType === 'maintenance';
+              return isMaint ? (
+                <Badge tone="danger">Blocked</Badge>
+              ) : freeCount === 4 ? (
+                <Badge tone="success">Free</Badge>
+              ) : t.bookingType === 'open' ? (
+                <Badge tone="info">Open</Badge>
+              ) : (
+                <Badge tone="primary">Private</Badge>
+              );
+            },
+          },
+          {
+            key: 'action',
+            header: 'Action',
+            sticky: 'right',
+            render: (t) => {
+              const freeCount = t.seats.filter((s) => s.status === 'free').length;
+              const isMaint = t.bookingType === 'maintenance';
+              return (
+                <Button
+                  size="sm"
+                  variant={freeCount > 0 && !isMaint ? 'primary' : 'secondary'}
+                  onClick={() => openTableDrawer(t.id)}
+                >
+                  {isMaint
+                    ? 'Manage'
+                    : freeCount === 4
+                      ? 'Book'
+                      : freeCount > 0
+                        ? 'Join'
+                        : 'View'}
+                </Button>
+              );
+            },
+          },
+        ];
+
+        return (
+          <DataTable
+            columns={tableRowColumns}
+            data={prioritizedTables}
+            rowKey={(t) => t.id}
+            stickyHeader
+            pageSize={10}
+            searchPlaceholder="Search table name or format..."
+            searchKeys={['name', 'areaName', 'format']}
+          />
+        );
+      })()}
+
+      {activeTab === 'all' && (
+        <DataTable
+          columns={columns}
+          data={records}
+          rowKey={(r) => r.id}
+          stickyHeader
+          highlightRow={(r) => r.paymentStatus === 'Pending'}
+          filters={tableFilters}
+          pageSize={5}
+          searchPlaceholder="Search booking ref, host, or table..."
+          searchKeys={['ref', 'hostName', 'tableName']}
+        />
+      )}
+
+      {activeTab === 'open' && (
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          {openTables.map((game) => {
+            const left = game.maxSeats - game.seatsBooked;
+            return (
+              <Card key={game.id} className="space-y-3">
+                <div className="flex items-start justify-between">
+                  <div>
+                    <h3 className="typo-h3">
+                      {game.format} • {game.tableName}
+                    </h3>
+                    <p className="typo-caption mt-0.5">
+                      Hosted by {game.hostName} • {game.slotLabel}
+                    </p>
+                  </div>
+                  <Badge tone="success">{left} seat(s) left</Badge>
+                </div>
+                <div className="flex items-center justify-between pt-2">
+                  <Badge tone="neutral">{game.skill}</Badge>
+                  <Button
+                    size="sm"
+                    disabled={left === 0}
+                    onClick={() => reserveOpenSeat(game.id, 1)}
+                  >
+                    <UserPlus className="h-3.5 w-3.5" />
+                    Reserve 1 Seat
+                  </Button>
+                </div>
+              </Card>
+            );
+          })}
+        </div>
+      )}
+
+      {activeTab === 'waitlist' && (
+        <div className="space-y-4">
+          <div className="flex justify-end">
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() =>
+                joinWaitlist({
+                  playerName: 'Walk-in Waitlist',
+                  slotLabel: 'Evening (16:00 – 19:00)',
+                  format: 'Hong Kong',
+                  skill: 'Intermediate',
+                  seatsNeeded: 2,
+                })
+              }
+            >
+              + Add Waitlist Request
+            </Button>
+          </div>
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            {waitlist.map((w) => (
+              <Card key={w.id} className="flex items-center justify-between">
+                <div>
+                  <p className="font-medium">{w.playerName}</p>
+                  <p className="typo-caption">
+                    {w.format} • {w.skill} • {w.slotLabel}
+                  </p>
+                </div>
+                <Badge tone="warning">{w.seatsNeeded} seats</Badge>
+              </Card>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <BookingFlowModal
+        open={modalOpen}
+        onClose={closeModal}
+        onSubmitBooking={submitNewBooking}
+      />
+
+      <TableAllotmentDrawer
+        table={selectedTable}
+        onClose={closeTableDrawer}
+        onToggleMaintenance={toggleMaintenance}
+        onAllotTable={allotTable}
+      />
+    </div>
+  );
+}
