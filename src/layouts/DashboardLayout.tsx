@@ -8,7 +8,7 @@ import {
   Sidebar,
   ThemeToggle,
 } from '@/components';
-import { DUMMY_NAVBAR_CONTEXT } from '@/utils/data/global/layout/navbarContext';
+import { TenantSwitcher } from '@/modules/session/TenantSwitcher';
 
 export function DashboardLayout() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -33,15 +33,7 @@ export function DashboardLayout() {
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Top Navbar */}
         <header className="flex h-[var(--topbar-height)] items-center justify-between rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-5 shadow-[var(--shadow-sm)]">
-          <div className="flex items-center gap-3">
-            <span className="typo-label">
-              {DUMMY_NAVBAR_CONTEXT.organizationName}
-            </span>
-            <span className="typo-caption">/</span>
-            <span className="typo-caption">
-              {DUMMY_NAVBAR_CONTEXT.storeName}
-            </span>
-          </div>
+          <TenantSwitcher />
           <div className="flex items-center gap-2">
             <ThemeToggle />
           </div>

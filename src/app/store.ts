@@ -4,6 +4,7 @@ import {
   type Middleware,
 } from '@reduxjs/toolkit';
 import toast from 'react-hot-toast';
+import { sessionReducer } from '@/modules/session/sessionSlice';
 import { themeReducer } from '@/lib/theme/themeSlice';
 import { tablesReducer } from '@/modules/tables';
 import { bookingsReducer } from '@/modules/bookings';
@@ -20,6 +21,7 @@ const rtkErrorMiddleware: Middleware = () => (next) => (action) => {
 
 export const store = configureStore({
   reducer: {
+    session: sessionReducer,
     theme: themeReducer,
     tables: tablesReducer,
     bookings: bookingsReducer,

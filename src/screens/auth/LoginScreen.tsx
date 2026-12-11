@@ -1,6 +1,10 @@
 import { useForm } from 'react-hook-form';
 import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
+import { useAppDispatch } from '@/app/hooks';
+import { normalizeApiError } from '@/lib/http/axiosClient';
+import { signIn } from '@/modules/session/sessionApi';
+import { signedIn } from '@/modules/session/sessionSlice';
 import { Button } from '@/components';
 
 interface LoginValues {
@@ -10,6 +14,7 @@ interface LoginValues {
 
 export default function LoginScreen() {
   const navigate = useNavigate();
+  const dispatch = useAppDispatch();
   const {
     register,
     handleSubmit,
@@ -17,8 +22,13 @@ export default function LoginScreen() {
   } = useForm<LoginValues>();
 
   const onSubmit = async (values: LoginValues) => {
-    toast.success(`Signed in as ${values.email}`);
-    navigate('/');
+    try {
+      const tokens = await signIn(values.email.trim(), values.password);
+      dispatch(signedIn(tokens));
+      navigate('/');
+    } catch (error) {
+      toast.error(normalizeApiError(error).message);
+    }
   };
 
   return (
