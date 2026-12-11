@@ -126,7 +126,6 @@ export function SplashTransition({
       }}
     >
       {/* White background fades independently */}
-      {/* Previous splash backdrop color retained: bg-white */}
       <AnimatePresence
         onExitComplete={() => {
           setShowMovingLogo(false);
@@ -141,7 +140,7 @@ export function SplashTransition({
               duration: 0.4,
               ease: "easeInOut",
             }}
-            className="fixed inset-0 z-[50] bg-[var(--bg-canvas)]"
+            className="fixed inset-0 z-[50] bg-white"
           />
         )}
       </AnimatePresence>

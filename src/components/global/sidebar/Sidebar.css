@@ -85,16 +85,11 @@ Original sidebar CSS retained as-is in commented form:
   border: 1px solid var(--sidebar-border);
   border-bottom: 0;
   border-radius: 0.625rem 0.625rem 0 0;
-  background: #ffffff;
 }
 
 .sidebar-theme aside {
   padding: 0.75rem 0.625rem;
   border-top: 0;
-  border-radius: 0 0 0.625rem 0.625rem;
-  background: #ffffff;
-  box-shadow: none;
-  backdrop-filter: none;
 }
 
 .sidebar-theme .sidebar-brand-mark {
@@ -172,7 +167,7 @@ Original sidebar CSS retained as-is in commented form:
 
 .sidebar-theme nav a:hover,
 .sidebar-theme nav button:hover {
-  background-color: var(--bg-hover);
+  background-color: var(--sidebar-active-bg);
 }
 
 .sidebar-theme .sidebar-quick-action {
@@ -181,9 +176,6 @@ Original sidebar CSS retained as-is in commented form:
 }
 
 .sidebar-theme .sidebar-quick-action-card {
-  border: 0;
-  background: transparent;
-  padding: 0;
   text-align: left;
 }
 
@@ -242,9 +234,8 @@ Original sidebar CSS retained as-is in commented form:
   /* --bg-card: #faf7f4; */
 }
 
-.sidebar-theme .sidebar-brand-header,
-.sidebar-theme aside {
-  background-color: var(--bg-card);
+.sidebar-theme .sidebar-brand-header {
+  border-color: var(--sidebar-border);
 }
 
 .sidebar-theme nav a[aria-current='page'] {
@@ -257,12 +248,17 @@ Original sidebar CSS retained as-is in commented form:
 
 .sidebar-theme nav a:hover,
 .sidebar-theme nav button:hover {
-  background-color: var(--bg-hover);
+  background-color: var(--sidebar-active-bg);
 }
 
 .sidebar-theme .sidebar-quick-action button,
 .sidebar-theme .sidebar-quick-action > button {
   background-color: var(--sidebar-cta-from);
+}
+
+.sidebar-brand-header.glass-card {
+  border-radius: 9999px;
+  overflow: hidden;
 }
 
 .dark .sidebar-theme {
@@ -294,9 +290,8 @@ Original sidebar CSS retained as-is in commented form:
   /* --bg-card: #1c1016; */
 }
 
-.dark .sidebar-theme .sidebar-brand-header,
-.dark .sidebar-theme aside {
-  background-color: var(--bg-card);
+.dark .sidebar-theme .sidebar-brand-header {
+  border-color: var(--sidebar-border);
 }
 
 .dark .sidebar-theme .sidebar-brand-mark {
@@ -319,7 +314,7 @@ Original sidebar CSS retained as-is in commented form:
 
 .dark .sidebar-theme nav a:hover,
 .dark .sidebar-theme nav button:hover {
-  background-color: var(--bg-hover);
+  background-color: var(--sidebar-active-bg);
 }
 
 .dark .sidebar-theme .sidebar-quick-action button,

@@ -9,6 +9,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Dropdown } from '@/components/ui/Dropdown';
 import { Input } from '@/components/ui/Input';
 import { EmptyState } from './EmptyState';
+import { PageEntrance, SlideUpItem } from '../animation/PageEntrance';
 
 export type DataTableBadgeTone =
   | 'primary'
@@ -238,7 +239,9 @@ export function DataTable<T>({
   const showToolbar = hasSearch || (filters && filters.length > 0) || toolbarRight;
 
   return (
-    <div className="overflow-hidden rounded-[var(--radius-lg)] border border-[var(--table-border)] bg-[var(--bg-card)] shadow-[var(--shadow-sm)]">
+    <PageEntrance>
+      <SlideUpItem delay={0.7}>
+    <div className="glass-card card-gradient overflow-hidden rounded-[var(--radius-lg)] border border-[var(--table-border)] bg-[var(--bg-card)] shadow-[var(--shadow-sm)]">
       {showToolbar && (
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--table-border)] px-4 py-3">
           <div className="flex flex-1 flex-wrap items-center gap-2.5">
@@ -477,5 +480,7 @@ export function DataTable<T>({
         </div>
       )}
     </div>
+    </SlideUpItem>
+    </PageEntrance>
   );
 }

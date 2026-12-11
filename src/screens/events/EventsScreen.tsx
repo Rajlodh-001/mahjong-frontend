@@ -2,6 +2,7 @@ import { Calendar, Plus, Ticket, Users } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { Badge, Button, Card, Drawer, PageHeader } from '@/components';
 import { BookEventModal, useEvents } from '@/modules/events';
+import { PageEntrance, SlideUpItem } from '@/components/animation/PageEntrance';
 
 export default function EventsScreen() {
   const navigate = useNavigate();
@@ -41,8 +42,10 @@ export default function EventsScreen() {
         }
       />
 
+      <PageEntrance>
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {events.map((ev) => (
+        {events.map((ev, index) => (
+          <SlideUpItem key={ev.id} delay={0.5 + index * 0.1}>
           <Card key={ev.id} className="flex flex-col justify-between space-y-4">
             <div className="space-y-2">
               <div className="flex items-start justify-between gap-2">
@@ -111,8 +114,10 @@ export default function EventsScreen() {
               )}
             </div>
           </Card>
+          </SlideUpItem>
         ))}
       </div>
+      </PageEntrance>
 
       <Drawer
         open={Boolean(selectedEvent)}

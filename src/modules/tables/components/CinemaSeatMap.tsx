@@ -5,6 +5,7 @@ import {
   type ParlorTable,
   type SeatStatus,
 } from '@/utils/data/tables/inventory/tablesInventory';
+import { PageEntrance, SlideUpItem } from '@/components/animation/PageEntrance';
 
 interface CinemaSeatMapProps {
   tables: ParlorTable[];
@@ -16,7 +17,7 @@ const seatStyles: Record<SeatStatus, string> = {
   free: 'border-[var(--color-success)] bg-[var(--color-success-soft)] text-[var(--color-success)]',
   booked: 'border-[var(--color-primary)] bg-[var(--color-primary-soft)] text-[var(--color-primary)]',
   held: 'border-[var(--color-warning)] bg-[var(--color-warning-soft)] text-[var(--color-warning)]',
-  blocked: 'border-[var(--border-strong)] bg-[var(--bg-muted)] text-[var(--text-muted)]',
+  blocked: 'border-[var(--border-strong)] bg-[#ffd1d3] dark:bg-[#ffd1d3]/50 text-[var(--text-muted)]',
 };
 
 export function CinemaSeatMap({
@@ -25,14 +26,16 @@ export function CinemaSeatMap({
   onEditTable,
 }: CinemaSeatMapProps) {
   return (
+    <PageEntrance>
     <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-      {tables.map((table) => {
+      {tables.map((table, index) => {
         const freeCount = table.seats.filter((s) => s.status === 'free').length;
         const slot = getSlotById(table.slotId);
         const isVip =
           table.areaId === 'vip-suite' ||
           table.name.toLowerCase().includes('vip');
         return (
+          <SlideUpItem key={table.id} delay={0.5 + index * 0.1}>
           <Card
             key={table.id}
             className={`cursor-pointer transition-all ${
@@ -50,7 +53,7 @@ export function CinemaSeatMap({
                   <div className="flex items-center gap-2">
                     <h3 className="typo-h3">{table.name}</h3>
                     {isVip && <Badge tone="accent">VIP</Badge>}
-                    <Badge tone={isVip ? 'neutral' : 'accent'}>
+                    <Badge tone={isVip ? 'neutral' : 'hongKong'}>
                       {table.format}
                     </Badge>
                   </div>
@@ -72,7 +75,7 @@ export function CinemaSeatMap({
                   <Badge
                     tone={
                       table.bookingType === 'maintenance'
-                        ? 'neutral'
+                        ? 'danger'
                         : freeCount === 0
                           ? 'primary'
                           : 'success'
@@ -144,8 +147,10 @@ export function CinemaSeatMap({
               )}
             </div>
           </Card>
+          </SlideUpItem>
         );
       })}
     </div>
+    </PageEntrance>
   );
 }

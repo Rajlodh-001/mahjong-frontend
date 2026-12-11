@@ -9,6 +9,7 @@ import {
   ThemeToggle,
 } from '@/components';
 import { DUMMY_NAVBAR_CONTEXT } from '@/utils/data/global/layout/navbarContext';
+import { PageEntrance, SlideUpItem } from '@/components/animation/PageEntrance';
 
 export function DashboardLayout() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -32,7 +33,9 @@ export function DashboardLayout() {
       {/* Main Column */}
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Top Navbar */}
-        <header className="flex h-[var(--topbar-height)] items-center justify-between rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-5 shadow-[var(--shadow-sm)]">
+        <PageEntrance>
+        <SlideUpItem delay={0.3}>
+        <header className="glass-card card-gradient flex h-[var(--topbar-height)] items-center justify-between rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-5 shadow-[var(--shadow-sm)]">
           <div className="flex items-center gap-3">
             <span className="typo-label">
               {DUMMY_NAVBAR_CONTEXT.organizationName}
@@ -46,6 +49,8 @@ export function DashboardLayout() {
             <ThemeToggle />
           </div>
         </header>
+        </SlideUpItem>
+        </PageEntrance>
 
         {/* Single-Page Outlet with Screen-Level Error & Lazy Suspense */}
         <main className="mx-auto w-full max-w-[var(--content-max-width)] flex-1 py-6 px-2">

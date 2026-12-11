@@ -25,6 +25,7 @@ import type {
   MahjongFormat,
   SkillLevel,
 } from '@/utils/data/bookings/list/bookingsData';
+import { PageEntrance, SlideUpItem } from '@/components/animation/PageEntrance';
 
 export default function BookingsScreen() {
   const {
@@ -225,6 +226,8 @@ export default function BookingsScreen() {
       />
 
       {/* Bigger Table View (Cinema Seat Map) + Table Management */}
+      <PageEntrance>
+        <SlideUpItem delay={0.5}>
       <Card className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -264,8 +267,12 @@ export default function BookingsScreen() {
           onEditTable={openEditTable}
         />
       </Card>
+      </SlideUpItem>
+      </PageEntrance>
 
       {/* Unified Tabs + Inline Filter Toolbar */}
+
+
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Tabs
           value={activeTab}
@@ -350,6 +357,7 @@ export default function BookingsScreen() {
           />
         </div>
       </div>
+      
 
       {activeTab === 'all' && (
         <DataTable

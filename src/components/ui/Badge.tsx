@@ -7,7 +7,8 @@ type BadgeTone =
   | 'warning'
   | 'danger'
   | 'info'
-  | 'neutral';
+  | 'neutral'
+  | 'hongKong';
 
 interface BadgeProps {
   tone?: BadgeTone;
@@ -22,6 +23,8 @@ const toneClasses: Record<BadgeTone, string> = {
   danger: 'bg-[var(--color-danger-soft)] text-[var(--color-danger)]',
   info: 'bg-[var(--color-info-soft)] text-[var(--color-info)]',
   neutral: 'bg-[var(--bg-muted)] text-[var(--text-secondary)]',
+  hongKong:
+    'bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950/40 dark:text-amber-200 dark:border-amber-800',
 };
 
 export function Badge({ tone = 'neutral', children }: BadgeProps) {

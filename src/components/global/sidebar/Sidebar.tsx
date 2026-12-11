@@ -20,6 +20,7 @@ import {
   type NavItem,
   type PermissionChecker,
 } from '@/config/navigation';
+import { PageEntrance, SlideUpItem } from '@/components/animation/PageEntrance';
 
 export interface SidebarUser {
   name: string;
@@ -106,7 +107,7 @@ export function Sidebar({
   > */}
   {/* Previous logo header retained: h-16 with px-4 and centered logo when collapsed. */}
   <div
-  className={`sidebar-brand-header flex h-12 shrink-0 items-center gap-2.5 px-2.5 ${
+  className={`glass-card rounded-full mb-2 card-gradient sidebar-brand-header flex h-12 shrink-0 items-center gap-2.5 px-2.5 ${
     collapsed ? 'justify-center px-0' : ''
   }`}
 >
@@ -155,13 +156,18 @@ export function Sidebar({
       }}
       className="relative z-30 flex h-[calc(100vh-1.5rem)] shrink-0 flex-col rounded-[var(--radius-sidebar)] border-[0.5px] px-4 py-5 backdrop-blur-2xl transition-[width] duration-300 ease-in-out select-none"
     > */}
+    <PageEntrance
+  replayOnRouteChange={false}
+  className="flex min-h-0 flex-1"
+>
+  <SlideUpItem className="flex min-h-0 flex-1">
     <aside
   style={{
-    backgroundColor: 'var(--sidebar-bg)',
-    borderColor: 'var(--sidebar-border)',
-    boxShadow: 'var(--shadow-sidebar)',
+    // backgroundColor: 'var(--sidebar-bg)',
+    // borderColor: 'var(--sidebar-border)',
+    // boxShadow: 'var(--shadow-sidebar)',
   }}
-  className="relative flex min-h-0 flex-1 flex-col overflow-visible rounded-[var(--radius-sidebar)] border-[0.5px] px-4 py-5 backdrop-blur-2xl select-none"
+  className="glass-card card-gradient relative flex min-h-0 flex-1 flex-col overflow-visible border-[0.5px] px-4 py-5 backdrop-blur-2xl select-none"
 >
       {/* Previous floating collapse control retained as the header control above:
       <button
@@ -309,6 +315,7 @@ export function Sidebar({
                         } ${
                           isActive
                             ? 'text-[var(--text-primary)] shadow-sm'
+                            // : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--sidebar-active-bg)] hover:text-[var(--text-primary)]'
                             : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--sidebar-active-bg)] hover:text-[var(--text-primary)]'
                         }`
                       }
@@ -419,6 +426,7 @@ export function Sidebar({
                                   isActive
                                     ? 'text-[var(--text-primary)]'
                                     : 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                                    // : 'border-transparent text-[var(--text-secondary)] hover:text-[#fffff]'
                                 }`
                               }
                             >
@@ -497,11 +505,7 @@ export function Sidebar({
           </button>
         ) : (
           <div
-            style={{
-              backgroundColor: 'var(--sidebar-active-bg)',
-              borderColor: 'var(--sidebar-border)',
-            }}
-            className="sidebar-quick-action-card rounded-[20px] border-[0.5px] p-4 text-center"
+            className="glass-card card-gradient sidebar-quick-action-card rounded-[20px] border-[0.5px] p-4 text-center"
           >
             <p className="text-sm font-semibold text-[var(--text-primary)]">
               Let&apos;s start!
@@ -526,6 +530,8 @@ export function Sidebar({
         )}
       </div>
     </aside>
+    </SlideUpItem>
+    </PageEntrance>
     </div>
   );
 }
