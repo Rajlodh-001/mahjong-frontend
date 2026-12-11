@@ -1,134 +1,364 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import toast from 'react-hot-toast';
-import { useAppDispatch, useAppSelector } from '@/app/hooks';
+import { useTenantAccess } from '@/modules/access/hooks/useTenantAccess';
 import {
-  getSlotById,
-  PREDEFINED_SLOTS,
-  type ParlorTable,
-  type PlayingAreaId,
-} from '@/utils/data/tables/inventory/tablesInventory';
-import {
-  allotBookingToTable,
-  createParlorTable,
-  createPlayingArea,
-  selectTable,
-  setSelectedArea,
-  setSelectedSlotId,
-  toggleMaintenanceBlock,
-  updateParlorTable,
-} from '../store/tablesSlice';
+  bookingsApi,
+  type TableAvailability,
+} from '@/modules/bookings/api/bookingsApi';
+import type { ParlorTable } from '@/utils/data/tables/inventory/tablesInventory';
+import { setupApi } from '../api/setupApi';
 
-export function useTablesMap() {
-  const dispatch = useAppDispatch();
-  const { selectedSlotId, selectedArea, selectedTableId, areas, slots, tables } =
-    useAppSelector((state) => state.tables);
+const winds = {
+  east: 'East',
+  south: 'South',
+  west: 'West',
+  north: 'North',
+} as const;
+const positions = { east: 1, south: 2, west: 3, north: 4 } as const;
 
-  const [createAreaOpen, setCreateAreaOpen] = useState(false);
-  const [createTableOpen, setCreateTableOpen] = useState(false);
-  const [editingTable, setEditingTable] = useState<ParlorTable | null>(null);
-
-  const activeSlot = useMemo(
-    () => slots.find((s) => s.id === selectedSlotId) ?? getSlotById(selectedSlotId) ?? PREDEFINED_SLOTS[0],
-    [slots, selectedSlotId],
-  );
-
-  const visibleTables = useMemo(() => {
-    return tables.filter(
-      (t) =>
-        t.slotId === selectedSlotId &&
-        (selectedArea === 'all' || t.areaId === selectedArea),
+export function useTablesMap(
+  date?: string,
+  requestedSlot?: string,
+  enabled = true,
+) {
+  const access = useTenantAccess();
+  const scope = { ...access.scope, storeId: access.storeId ?? '' };
+  const ready =
+    enabled && !!access.storeId && access.allows('read', 'Table', 'store');
+  const scopeKey = `${scope.sessionId}:${scope.organizationId}:${scope.storeId}`;
+  const [selection, select] = useState<{
+    key: string;
+    area?: string;
+    slot?: string;
+    table?: string;
+    tableSlot?: string;
+  }>({ key: '' });
+  const current = selection.key === scopeKey ? selection : { key: scopeKey };
+  const [editor, edit] = useState<{
+    key: string;
+    type: 'table' | 'area';
+    row?: ParlorTable;
+  }>();
+  const [action, setAction] = useState<{
+    key: string;
+    type: 'booking' | 'maintenance';
+    tableId?: string;
+    mode?: 'private' | 'open';
+    seats?: number[];
+    slotId?: string;
+    playerName?: string;
+    format?: string;
+    skillLevel?: string;
+    reason?: string;
+  }>();
+  const activeEditor = editor?.key === scopeKey ? editor : undefined;
+  const activeAction = action?.key === scopeKey ? action : undefined;
+  const slotsQuery = bookingsApi.useTimeSlotsQuery(scope, { skip: !ready });
+  const hours = bookingsApi.useStoreHoursQuery(scope, { skip: !ready });
+  const timeZone = hours.currentData?.timeZone;
+  const [openedAt] = useState(() => new Date());
+  const storeDate = timeZone
+    ? new Intl.DateTimeFormat('en-CA', { timeZone })
+    : undefined;
+  const storeTime = timeZone
+    ? new Intl.DateTimeFormat('en-GB', {
+        timeZone,
+        hour: '2-digit',
+        minute: '2-digit',
+        hourCycle: 'h23',
+      })
+    : undefined;
+  const selectedDate = date ?? storeDate?.format(openedAt) ?? '';
+  const hasSlotEnded = (slot: { end: string } | undefined, now: Date) => {
+    if (!storeDate || !storeTime || !selectedDate || !slot) return false;
+    const localDate = storeDate.format(now);
+    return (
+      selectedDate < localDate ||
+      (selectedDate === localDate && slot.end <= storeTime.format(now))
     );
-  }, [tables, selectedSlotId, selectedArea]);
-
-  const selectedTable = useMemo(
-    () => tables.find((t) => t.id === selectedTableId) ?? null,
-    [tables, selectedTableId],
+  };
+  const slots = (slotsQuery.currentData?.items ?? [])
+    .filter((slot) => slot.isActive)
+    .map((slot) => ({
+      id: slot.id,
+      label: slot.label,
+      start: slot.startsAtTime.slice(0, 5),
+      end: slot.endsAtTime.slice(0, 5),
+    }));
+  const allSlots = requestedSlot === 'all';
+  const activeSlot =
+    slots.find(
+      ({ id }) => id === (current.tableSlot || requestedSlot || current.slot),
+    ) ??
+    slots.find((slot) => !hasSlotEnded(slot, openedAt)) ??
+    slots[0];
+  const selectedSlotId = activeSlot?.id ?? '';
+  const areas =
+    bookingsApi.useOptionsQuery({ ...scope, name: 'areas' }, { skip: !ready })
+      .currentData?.items ?? [];
+  const formats =
+    bookingsApi.useOptionsQuery(
+      { ...scope, name: 'game-formats' },
+      { skip: !ready },
+    ).currentData?.items ?? [];
+  const levels =
+    bookingsApi.useOptionsQuery(
+      { ...scope, name: 'skill-levels' },
+      { skip: !ready },
+    ).currentData?.items ?? [];
+  const configs =
+    setupApi.useTableConfigurationsQuery(scope, {
+      skip: !ready || !access.allows('read', 'TableConfiguration', 'store'),
+    }).currentData ?? [];
+  const selectedArea = areas.some(({ id }) => id === current.area)
+    ? current.area!
+    : 'all';
+  const floor = bookingsApi.useAvailabilityQuery(
+    {
+      ...scope,
+      date: selectedDate,
+      slotId: selectedSlotId,
+      areaId: selectedArea === 'all' ? undefined : selectedArea,
+      page: 1,
+    },
+    {
+      skip: !ready || allSlots || !selectedSlotId || !selectedDate,
+      pollingInterval: 10_000,
+      skipPollingIfUnfocused: true,
+      refetchOnFocus: true,
+    },
   );
-
-  const stats = useMemo(() => {
-    const allSeats = visibleTables.flatMap((t) => t.seats);
+  const bySlot = bookingsApi.useAvailabilityForSlotsQuery(
+    {
+      ...scope,
+      date: selectedDate,
+      slotIds: slots.map(({ id }) => id),
+    },
+    {
+      skip: !ready || !allSlots || !selectedDate || !slots.length,
+      pollingInterval: 10_000,
+      skipPollingIfUnfocused: true,
+    },
+  );
+  const snapshotTime = floor.currentData?.asOf
+    ? new Date(floor.currentData.asOf)
+    : openedAt;
+  const hasEnded = hasSlotEnded(activeSlot, snapshotTime);
+  const floorRows = allSlots
+    ? (bySlot.currentData ?? [])
+    : (floor.currentData?.items ?? []).map((table) => ({
+        slotId: selectedSlotId,
+        table,
+      }));
+  const visibleTables: ParlorTable[] = floorRows.map(({ table, slotId }) => ({
+    id: table.id,
+    name: table.name,
+    slotId,
+    configurationId: table.configurationId,
+    isShareable: table.isShareable,
+    isVip:
+      configs.some(
+        ({ id, category }) =>
+          id === table.configurationId && category !== 'normal',
+      ) ||
+      areas.some((area) => area.id === table.areaId && area.isPrivateLounge),
+    areaId: table.areaId ?? '',
+    areaName: areas.find(({ id }) => id === table.areaId)?.name ?? 'Unassigned',
+    format:
+      formats.find(({ id }) => id === table.session?.gameFormatId)?.name ?? '—',
+    skillLevel: levels.find(({ id }) => id === table.session?.skillLevelId)
+      ?.name,
+    bookingType:
+      table.status === 'blocked' || table.status === 'out-of-service'
+        ? 'maintenance'
+        : (table.session?.bookingMode ??
+          (table.status === 'in-use' || table.status === 'reserved'
+            ? 'private'
+            : undefined)),
+    seats: table.seats.map(({ position, status }) => ({
+      id: `${table.id}:${position}`,
+      wind: winds[position],
+      seatNumber: positions[position],
+      status,
+    })),
+  }));
+  const selectedTable =
+    visibleTables.find(
+      ({ id, slotId }) =>
+        id === current.table &&
+        (!current.tableSlot || current.tableSlot === slotId),
+    ) ?? null;
+  const allSeats = visibleTables.flatMap(({ seats }) => seats);
+  const [save] = setupApi.useSaveSetupMutation();
+  const error = (failure: { message?: string }) =>
+    toast.error(failure.message ?? 'Request failed');
+  const openBooking = ({
+    tableId,
+    mode,
+    seatNumbers,
+    playerName,
+    format,
+    skillLevel,
+  }: {
+    tableId?: string;
+    mode?: 'private' | 'open';
+    seatNumbers?: number[];
+    playerName?: string;
+    format?: string;
+    skillLevel?: string;
+  }) => {
+    if (!access.allows('create', 'Booking', 'store'))
+      return toast.error('Booking access is required');
+    if (hasSlotEnded(activeSlot, new Date()))
+      return toast.error('This slot has ended. Choose a later slot or date.');
+    setAction({
+      key: scopeKey,
+      type: 'booking',
+      tableId,
+      mode,
+      seats: seatNumbers,
+      playerName,
+      format,
+      skillLevel,
+      slotId: selectedSlotId,
+    });
+  };
+  const tableData = (
+    payload: { name: string; areaId: string; configurationId: string },
+    existing?: ParlorTable,
+  ) => {
+    const config = configs.find(({ id }) => id === payload.configurationId);
+    if (!config || (!config.enabled && config.id !== existing?.configurationId))
+      return null;
+    const area = areas.find(({ id }) => id === payload.areaId);
+    const sharingAllowed =
+      config.category === 'normal' &&
+      config.allowsSharing &&
+      !area?.isPrivateLounge;
     return {
-      free: allSeats.filter((s) => s.status === 'free').length,
-      booked: allSeats.filter((s) => s.status === 'booked').length,
-      held: allSeats.filter((s) => s.status === 'held').length,
-      blocked: allSeats.filter((s) => s.status === 'blocked').length,
+      name: payload.name.trim(),
+      areaId: payload.areaId || null,
+      configurationId: config.id,
+      isShareable:
+        config.id === existing?.configurationId
+          ? !!existing?.isShareable &&
+            (payload.areaId === existing.areaId || sharingAllowed)
+          : sharingAllowed,
     };
-  }, [visibleTables]);
-
+  };
   return {
+    ready,
+    scope,
+    date: selectedDate,
+    hasEnded,
+    hasSlotEnded,
+    availability: floorRows
+      .filter(
+        ({ slotId }) => slotId === (activeAction?.slotId ?? selectedSlotId),
+      )
+      .map(({ table }): TableAvailability => table),
+    loading:
+      slotsQuery.isFetching ||
+      (allSlots ? bySlot.isFetching : floor.isFetching),
+    error: allSlots ? bySlot.isError : floor.isError,
     slots,
     activeSlot,
     areas,
+    configurations: configs,
+    formats,
+    levels,
+    positions,
     selectedSlotId,
     selectedArea,
     visibleTables,
     selectedTable,
-    stats,
-    createAreaOpen,
-    createTableOpen,
-    editingTable,
-    openCreateArea: () => setCreateAreaOpen(true),
-    closeCreateArea: () => setCreateAreaOpen(false),
-    openCreateTable: () => {
-      setEditingTable(null);
-      setCreateTableOpen(true);
+    stats: {
+      free: allSeats.filter((seat) => seat.status === 'free').length,
+      held: allSeats.filter((seat) => seat.status === 'held').length,
+      booked: allSeats.filter((seat) => seat.status === 'booked').length,
+      blocked: allSeats.filter((seat) => seat.status === 'blocked').length,
     },
-    openEditTable: (table: ParlorTable) => {
-      setEditingTable(table);
-      setCreateTableOpen(true);
-    },
-    closeCreateTable: () => {
-      setCreateTableOpen(false);
-      setEditingTable(null);
-    },
-    setSlot: (id: string) => dispatch(setSelectedSlotId(id)),
-    setArea: (area: PlayingAreaId | 'all') => dispatch(setSelectedArea(area)),
-    openTableDrawer: (id: string) => dispatch(selectTable(id)),
-    closeTableDrawer: () => dispatch(selectTable(null)),
+    action: activeAction,
+    closeAction: () => setAction(undefined),
+    openBooking,
+    canCreateBooking: access.allows('create', 'Booking', 'store'),
+    canReadBlocks: access.allows('read', 'TableBlock', 'store'),
+    canCreateBlock: access.allows('create', 'TableBlock', 'store'),
+    canRemoveBlock: access.allows('update', 'TableBlock', 'store'),
+    createAreaOpen: activeEditor?.type === 'area',
+    createTableOpen: activeEditor?.type === 'table',
+    editingTable: activeEditor?.row ?? null,
+    openCreateArea: () => edit({ key: scopeKey, type: 'area' }),
+    closeCreateArea: () => edit(undefined),
+    openCreateTable: () => edit({ key: scopeKey, type: 'table' }),
+    openEditTable: (row: ParlorTable) =>
+      edit({ key: scopeKey, type: 'table', row }),
+    closeCreateTable: () => edit(undefined),
+    setSlot: (slot: string) =>
+      select({ ...current, slot, table: undefined, tableSlot: undefined }),
+    setArea: (area: string) =>
+      select({ ...current, area, table: undefined, tableSlot: undefined }),
+    openTableDrawer: (table: string, tableSlot?: string) =>
+      select({ ...current, table, tableSlot }),
+    closeTableDrawer: () =>
+      select({ ...current, table: undefined, tableSlot: undefined }),
     submitNewArea: (name: string) => {
-      dispatch(createPlayingArea({ name }));
-      toast.success(`Playing area "${name}" created`);
-      setCreateAreaOpen(false);
+      if (!ready) return;
+      void save({ scope, resource: 'areas', data: { name } })
+        .unwrap()
+        .then(() => {
+          edit(undefined);
+          toast.success('Playing area created');
+        })
+        .catch(error);
     },
-    submitNewTable: (payload: {
+    submitNewTable: async (payload: {
       name: string;
       areaId: string;
-      format: ParlorTable['format'];
+      configurationId: string;
     }) => {
-      dispatch(createParlorTable(payload));
-      toast.success(`Table "${payload.name}" added`);
-      setCreateTableOpen(false);
+      const data = tableData(payload);
+      if (!data) return toast.error('Choose an enabled pricing tier');
+      try {
+        await save({ scope, resource: 'tables', data }).unwrap();
+        edit(undefined);
+        toast.success('Table created');
+      } catch (failure) {
+        error(failure as { message?: string });
+      }
     },
-    submitEditTable: (payload: {
+    submitEditTable: async (payload: {
       id: string;
       name: string;
       areaId: string;
-      format: ParlorTable['format'];
+      configurationId: string;
     }) => {
-      dispatch(updateParlorTable(payload));
-      toast.success(`Table "${payload.name}" updated`);
-      setCreateTableOpen(false);
-      setEditingTable(null);
+      const data = tableData(payload, activeEditor?.row);
+      if (!data) return toast.error('Choose an enabled pricing tier');
+      try {
+        await save({
+          scope,
+          resource: 'tables',
+          id: payload.id,
+          data,
+        }).unwrap();
+        edit(undefined);
+        toast.success('Table updated');
+      } catch (failure) {
+        error(failure as { message?: string });
+      }
     },
     toggleMaintenance: (tableId: string, reason?: string) => {
-      dispatch(toggleMaintenanceBlock({ tableId, reason }));
-      toast.success('Table status updated');
+      if (!access.allows('read', 'TableBlock', 'store'))
+        return toast.error('Maintenance access is required');
+      setAction({
+        key: scopeKey,
+        type: 'maintenance',
+        tableId,
+        slotId: selectedSlotId,
+        reason,
+      });
     },
-    allotTable: (payload: {
-      tableId: string;
-      bookingRef: string;
-      playerName: string;
-      mode: 'private' | 'open';
-      seatNumbers: Array<1 | 2 | 3 | 4>;
-      format?: ParlorTable['format'];
-      skillLevel?: ParlorTable['skillLevel'];
-    }) => {
-      dispatch(allotBookingToTable(payload));
-      toast.success(
-        payload.mode === 'private'
-          ? `Assigned private table (${payload.bookingRef})`
-          : `Reserved ${payload.seatNumbers.length} seat(s) on open table`,
-      );
-    },
+    allotTable: openBooking,
   };
 }

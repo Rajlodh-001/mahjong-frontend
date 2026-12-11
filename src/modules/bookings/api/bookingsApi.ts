@@ -1,0 +1,257 @@
+import { baseApi, type Page } from '@/lib/http/baseApi';
+import { storeHeaders, type StoreScope } from '@/modules/session/tenantApi';
+
+export type Wind = 'east' | 'south' | 'west' | 'north';
+export interface TableAvailability {
+  areaId: string | null;
+  configurationId: string;
+  id: string;
+  name: string;
+  status: string;
+  isShareable: boolean;
+  seats: { position: Wind; status: 'free' | 'booked' | 'held' | 'blocked' }[];
+  session: {
+    bookingId: string | null;
+    bookingMode: 'private' | 'open';
+    gameFormatId: string;
+    skillLevelId: string;
+  } | null;
+}
+export interface TableSlotBooking {
+  bookingId: string;
+  ref: string | null;
+  playerName: string;
+  seatCount: number;
+  seatPositions: Wind[];
+  status: 'held' | 'confirmed' | 'checked-in';
+}
+
+export interface Booking {
+  bookingFlow: 'private' | 'host' | 'join' | null;
+  gameFormatId: string | null;
+  skillLevelId: string | null;
+  slotTemplateId: string | null;
+  slotDate: string | null;
+  paymentMode: 'pay_now' | 'pay_later' | 'upi_link' | null;
+  paymentMethod: 'UPI' | 'NetBanking' | 'Card' | 'Cash' | null;
+  paymentRef: string | null;
+  id: string;
+  ref: string | null;
+  tableId: string;
+  customerProfileId: string | null;
+  customerName: string;
+  customerPhone: string | null;
+  startsAt: string;
+  seatPositions: Wind[];
+  status:
+    'held' | 'confirmed' | 'checked-in' | 'completed' | 'cancelled' | 'no-show';
+  paymentStatus: string | null;
+  amountMinorUnits: number | null;
+}
+export type BookingAction =
+  | 'join'
+  | 'confirm'
+  | 'record-payment'
+  | 'cancel'
+  | 'record-refund'
+  | 'check-in'
+  | 'complete'
+  | 'no-show'
+  | 'reassign-table';
+export type Option = {
+  id: string;
+  name: string;
+  isActive?: boolean;
+  isPrivateLounge?: boolean;
+};
+
+const bookingTags = (scope: StoreScope) => [
+  { type: 'Bookings' as const, id: scope.storeId },
+  { type: 'Availability' as const, id: scope.storeId },
+];
+
+export const bookingsApi = baseApi.injectEndpoints({
+  endpoints: (build) => ({
+    timeSlots: build.query<
+      Page<{
+        id: string;
+        label: string;
+        isActive: boolean;
+        startsAtTime: string;
+        endsAtTime: string;
+      }>,
+      StoreScope
+    >({
+      query: (scope) => ({
+        url: '/store/time-slots',
+        headers: storeHeaders(scope),
+        params: { limit: 100 },
+      }),
+      providesTags: (_, __, scope) => [
+        { type: 'Tables', id: scope.organizationId },
+      ],
+    }),
+    storeHours: build.query<{ timeZone: string }, StoreScope>({
+      query: (scope) => ({
+        url: '/store/operating-hours',
+        headers: storeHeaders(scope),
+      }),
+    }),
+    options: build.query<
+      Page<Option>,
+      StoreScope & {
+        name: 'areas' | 'game-formats' | 'skill-levels' | 'tables';
+      }
+    >({
+      query: ({ name, ...scope }) => ({
+        url: `/store/${name}`,
+        headers: storeHeaders(scope),
+        params: { limit: 100 },
+      }),
+      providesTags: (_, __, scope) => [
+        { type: 'Tables', id: scope.organizationId },
+      ],
+    }),
+    availability: build.query<
+      Page<TableAvailability> & { asOf: string },
+      StoreScope & {
+        date: string;
+        slotId: string;
+        areaId?: string;
+        page: number;
+      }
+    >({
+      query: ({ date, slotId, areaId, page, ...scope }) => ({
+        url: '/store/tables/availability',
+        params: { date, slotId, areaId, page, limit: 100 },
+        headers: storeHeaders(scope),
+      }),
+      providesTags: (_, __, scope) => [
+        { type: 'Availability', id: scope.storeId },
+      ],
+    }),
+    availabilityForSlots: build.query<
+      { slotId: string; table: TableAvailability }[],
+      StoreScope & { date: string; slotIds: string[] }
+    >({
+      async queryFn({ date, slotIds, ...scope }, _api, _extra, request) {
+        const pages = await Promise.all(
+          slotIds.map(async (slotId) => {
+            const tables: { slotId: string; table: TableAvailability }[] = [];
+            let page = 1;
+            while (true) {
+              const result = await request({
+                url: '/store/tables/availability',
+                params: { date, slotId, page, limit: 100 },
+                headers: storeHeaders(scope),
+              });
+              if (result.error) return result;
+              const data = result.data as Page<TableAvailability>;
+              tables.push(...data.items.map((table) => ({ slotId, table })));
+              if (page >= data.meta.totalPages) return { data: tables };
+              page++;
+            }
+          }),
+        );
+        const data: { slotId: string; table: TableAvailability }[] = [];
+        for (const page of pages) {
+          if ('error' in page) return { error: page.error };
+          data.push(...page.data);
+        }
+        return { data };
+      },
+      providesTags: (_, __, scope) => [
+        { type: 'Availability', id: scope.storeId },
+      ],
+    }),
+    tableSlotBookings: build.query<
+      { bookings: TableSlotBooking[] },
+      StoreScope & { tableId: string; date: string; slotId: string }
+    >({
+      query: ({ tableId, date, slotId, ...scope }) => ({
+        url: `/store/tables/${tableId}/slot-bookings`,
+        params: { date, slotId },
+        headers: storeHeaders(scope),
+      }),
+      providesTags: (_, __, scope) => bookingTags(scope),
+    }),
+    bookings: build.query<
+      Page<Booking>,
+      StoreScope & {
+        page: number;
+        limit?: number;
+        formatId?: string;
+        skillLevelId?: string;
+        fromDate?: string;
+        toDate?: string;
+        slotId?: string;
+      }
+    >({
+      query: ({
+        page,
+        limit,
+        formatId,
+        skillLevelId,
+        fromDate,
+        toDate,
+        slotId,
+        ...scope
+      }) => ({
+        url: '/store/bookings',
+        headers: storeHeaders(scope),
+        params: {
+          page,
+          limit,
+          formatId,
+          skillLevelId,
+          fromDate,
+          toDate,
+          slotId,
+        },
+      }),
+      providesTags: (_, __, scope) => [{ type: 'Bookings', id: scope.storeId }],
+    }),
+    quote: build.query<
+      { amountMinorUnits: number },
+      StoreScope & {
+        date: string;
+        slotId: string;
+        tableId: string;
+        bookingMode: 'private' | 'host' | 'join';
+        seatCount?: number;
+      }
+    >({
+      query: ({ date, slotId, tableId, bookingMode, seatCount, ...scope }) => ({
+        url: '/store/pricing/quote',
+        headers: storeHeaders(scope),
+        params: { date, slotId, tableId, bookingMode, seatCount },
+      }),
+      providesTags: (_, __, scope) => [
+        { type: 'Tables', id: scope.organizationId },
+      ],
+    }),
+    changeBooking: build.mutation<
+      Booking,
+      {
+        scope: StoreScope;
+        data: object;
+        key?: string;
+        action?: BookingAction;
+        id?: string;
+      }
+    >({
+      query: ({ scope, key, action, id, data }) => ({
+        url: action ? `/store/bookings/${id}/${action}` : '/store/bookings',
+        method: 'POST',
+        data,
+        headers: {
+          ...storeHeaders(scope),
+          ...(key ? { 'Idempotency-Key': key } : {}),
+        },
+      }),
+      invalidatesTags: (_, __, { scope }) => bookingTags(scope),
+    }),
+  }),
+});
+
+export const paymentMethods = ['UPI', 'NetBanking', 'Card', 'Cash'];

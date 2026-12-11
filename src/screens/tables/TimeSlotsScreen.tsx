@@ -11,17 +11,32 @@ import {
   PageHeader,
   type DataTableColumn,
 } from '@/components';
-import { useAppDispatch, useAppSelector } from '@/app/hooks';
-import {
-  addTimeSlot,
-  toggleSlotActive,
-  updateSlotConfig,
-  type ManagedTimeSlot,
-} from '@/modules/tables/store/tablesSlice';
+import { useTenantAccess } from '@/modules/access/hooks/useTenantAccess';
+import { setupApi } from '@/modules/tables/api/setupApi';
+import type { ManagedTimeSlot } from '@/modules/tables/store/tablesSlice';
 
 export default function TimeSlotsScreen() {
-  const dispatch = useAppDispatch();
-  const slots = useAppSelector((state) => state.tables.slots);
+  const access = useTenantAccess();
+  const scope = { ...access.scope, storeId: access.storeId ?? '' };
+  const query = setupApi.useSetupRowsQuery(
+    { ...scope, resource: 'slots', page: 1 },
+    {
+      skip: !scope.storeId || !access.allows('read', 'TimeSlot', 'store'),
+    },
+  );
+  const [save, saving] = setupApi.useSaveSetupMutation();
+  const canCreate = access.allows('create', 'TimeSlot', 'store');
+  const canEdit = access.allows('update', 'TimeSlot', 'store');
+  const slots: ManagedTimeSlot[] = (query.currentData?.items ?? []).map(
+    (row) => ({
+      id: row.id,
+      label: row.label ?? '',
+      start: row.startsAtTime?.slice(0, 5) ?? '',
+      end: row.endsAtTime?.slice(0, 5) ?? '',
+      turnaroundMins: row.turnaroundMinutes ?? 0,
+      isActive: row.isActive ?? false,
+    }),
+  );
 
   const [modalMode, setModalMode] = useState<'create' | 'edit' | null>(null);
   const [editing, setEditing] = useState<ManagedTimeSlot | null>(null);
@@ -48,38 +63,40 @@ export default function TimeSlotsScreen() {
     setTurnaroundMins(String(slot.turnaroundMins));
   };
 
-  const handleSave = () => {
-    if (modalMode === 'create') {
-      if (!label.trim()) {
-        toast.error('Slot name is required');
-        return;
-      }
-      dispatch(
-        addTimeSlot({
-          label,
-          start,
-          end,
-          turnaroundMins: Number(turnaroundMins) || 30,
-        }),
+  const persistSlot = async (data: object, id?: string) => {
+    if (!scope.storeId || saving.isLoading || (id ? !canEdit : !canCreate))
+      return false;
+    try {
+      await save({ scope, resource: 'slots', id, data }).unwrap();
+      toast.success(id ? 'Time slot updated' : 'Time slot added');
+      return true;
+    } catch (error) {
+      toast.error(
+        (error as { message?: string }).message ?? 'Could not save time slot',
       );
-      toast.success('Time slot added');
-      setModalMode(null);
+      return false;
+    }
+  };
+
+  const handleSave = async () => {
+    if (!label.trim()) {
+      toast.error('Slot name is required');
       return;
     }
-
-    if (!editing) return;
-    dispatch(
-      updateSlotConfig({
-        id: editing.id,
-        label: label.trim() || editing.label,
-        start,
-        end,
-        turnaroundMins: Number(turnaroundMins) || 30,
-      }),
-    );
-    toast.success('Time slot updated');
-    setModalMode(null);
-    setEditing(null);
+    if (
+      await persistSlot(
+        {
+          label: label.trim(),
+          startsAtTime: start,
+          endsAtTime: end,
+          turnaroundMinutes: Number(turnaroundMins),
+        },
+        editing?.id,
+      )
+    ) {
+      setModalMode(null);
+      setEditing(null);
+    }
   };
 
   const columns: DataTableColumn<ManagedTimeSlot>[] = [
@@ -117,17 +134,20 @@ export default function TimeSlotsScreen() {
       header: 'Actions',
       render: (s) => (
         <div className="flex items-center gap-2">
-          <Button size="sm" variant="secondary" onClick={() => openEdit(s)}>
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => openEdit(s)}
+            disabled={!canEdit}
+          >
             <Edit2 className="h-3.5 w-3.5" />
             Edit
           </Button>
           <Button
             size="sm"
             variant={s.isActive ? 'danger' : 'primary'}
-            onClick={() => {
-              dispatch(toggleSlotActive(s.id));
-              toast.success(s.isActive ? 'Slot disabled' : 'Slot enabled');
-            }}
+            disabled={!canEdit || saving.isLoading}
+            onClick={() => void persistSlot({ isActive: !s.isActive }, s.id)}
           >
             {s.isActive ? 'Disable' : 'Enable'}
           </Button>
@@ -142,7 +162,7 @@ export default function TimeSlotsScreen() {
         title="Time Slots & Operating Hours"
         subtitle="Configure daily 3-hour slots and turnaround buffers."
         actions={
-          <Button size="sm" onClick={openCreate}>
+          <Button size="sm" onClick={openCreate} disabled={!canCreate}>
             <Plus className="h-3.5 w-3.5" />
             Add Time Slot
           </Button>
@@ -199,7 +219,7 @@ export default function TimeSlotsScreen() {
             <Button variant="secondary" onClick={() => setModalMode(null)}>
               Cancel
             </Button>
-            <Button onClick={handleSave}>
+            <Button onClick={handleSave} disabled={saving.isLoading}>
               {modalMode === 'create' ? 'Create Slot' : 'Save Slot'}
             </Button>
           </div>

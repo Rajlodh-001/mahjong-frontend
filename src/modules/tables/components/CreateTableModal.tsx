@@ -1,110 +1,117 @@
-import { useEffect } from 'react';
-import { useForm } from 'react-hook-form';
+import { useState } from 'react';
 import { Button, FormField, Input, Modal } from '@/components';
 import type {
   ParlorTable,
   PlayingArea,
 } from '@/utils/data/tables/inventory/tablesInventory';
+import type { TableConfiguration } from '../api/setupApi';
 
-interface CreateTableForm {
+interface TableForm {
   name: string;
   areaId: string;
-  format: ParlorTable['format'];
+  configurationId: string;
 }
 
 interface CreateTableModalProps {
   open: boolean;
   areas: PlayingArea[];
+  configurations: TableConfiguration[];
   defaultAreaId?: string;
   editingTable?: ParlorTable | null;
   onClose: () => void;
-  onCreateTable: (payload: CreateTableForm) => void;
-  onUpdateTable?: (payload: CreateTableForm & { id: string }) => void;
+  onCreateTable: (payload: TableForm) => Promise<unknown>;
+  onUpdateTable?: (payload: TableForm & { id: string }) => Promise<unknown>;
 }
 
-export function CreateTableModal({
-  open,
+const selectClass =
+  'h-9 w-full rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 text-sm outline-none focus:border-[var(--color-primary)]';
+
+export function CreateTableModal(props: CreateTableModalProps) {
+  if (!props.open) return null;
+  return <TableEditor key={props.editingTable?.id ?? 'new'} {...props} />;
+}
+
+function TableEditor({
   areas,
+  configurations,
   defaultAreaId,
   editingTable,
   onClose,
   onCreateTable,
   onUpdateTable,
 }: CreateTableModalProps) {
-  const isEdit = Boolean(editingTable);
-
-  const {
-    register,
-    handleSubmit,
-    reset,
-    formState: { errors },
-  } = useForm<CreateTableForm>({
-    defaultValues: {
-      name: '',
-      areaId:
-        defaultAreaId && defaultAreaId !== 'all'
-          ? defaultAreaId
-          : (areas[0]?.id ?? ''),
-      format: 'Hong Kong',
-    },
-  });
-
-  useEffect(() => {
-    if (!open) return;
-    if (editingTable) {
-      reset({
-        name: editingTable.name,
-        areaId: editingTable.areaId,
-        format: editingTable.format,
-      });
-    } else {
-      reset({
-        name: '',
-        areaId:
-          defaultAreaId && defaultAreaId !== 'all'
-            ? defaultAreaId
-            : (areas[0]?.id ?? ''),
-        format: 'Hong Kong',
-      });
-    }
-  }, [open, editingTable, defaultAreaId, areas, reset]);
-
-  const submit = (values: CreateTableForm) => {
-    if (editingTable && onUpdateTable) {
-      onUpdateTable({ ...values, id: editingTable.id });
-    } else {
-      onCreateTable(values);
-    }
-    reset();
-  };
+  const [name, setName] = useState(editingTable?.name ?? '');
+  const [areaChoice, setAreaChoice] = useState<string>();
+  const areaId =
+    areaChoice ??
+    editingTable?.areaId ??
+    areas.find(({ id }) => id === defaultAreaId)?.id ??
+    areas[0]?.id ??
+    '';
+  const [tierChoice, setTierChoice] = useState(editingTable?.configurationId);
+  const [saving, setSaving] = useState(false);
+  const enabled = configurations.filter((config) => config.enabled);
+  const privateLounge = areas.some(
+    (area) => area.id === areaId && area.isPrivateLounge,
+  );
+  const defaultTier = privateLounge
+    ? enabled.find(({ category }) => category === 'private_room')
+    : (enabled.find(({ code }) => code === 'NORMAL') ??
+      enabled.find(({ category }) => category === 'normal') ??
+      enabled[0]);
+  const configurationId = tierChoice ?? defaultTier?.id ?? '';
+  const options = configurations.filter(
+    (config) => config.enabled || config.id === editingTable?.configurationId,
+  );
 
   return (
     <Modal
-      open={open}
+      open
       onClose={onClose}
-      title={isEdit ? 'Edit Mahjong Table' : 'Create Mahjong Table'}
-      subtitle={
-        isEdit
-          ? 'Update table name, playing area, or default Mahjong format.'
-          : 'Adds a new 4-seat physical table to the selected playing area.'
-      }
+      title={editingTable ? 'Edit Mahjong Table' : 'Create Mahjong Table'}
+      subtitle="Assign a playing area and pricing tier to the table."
     >
-      <form onSubmit={handleSubmit(submit)} className="space-y-4">
-        <FormField label="Table Name" required error={errors.name?.message}>
+      <form
+        className="space-y-4"
+        onSubmit={async (event) => {
+          event.preventDefault();
+          if (
+            !name.trim() ||
+            saving ||
+            !options.some(({ id }) => id === configurationId)
+          )
+            return;
+          setSaving(true);
+          try {
+            const values = { name: name.trim(), areaId, configurationId };
+            if (editingTable && onUpdateTable)
+              await onUpdateTable({ ...values, id: editingTable.id });
+            else await onCreateTable(values);
+          } finally {
+            setSaving(false);
+          }
+        }}
+      >
+        <FormField label="Table Name" required>
           <Input
-            type="text"
+            aria-label="Table Name"
             placeholder="e.g. Table 07"
-            error={Boolean(errors.name)}
-            {...register('name', { required: 'Table name is required' })}
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            required
+            maxLength={120}
           />
         </FormField>
-
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <FormField label="Playing Area" required error={errors.areaId?.message}>
+          <FormField label="Playing Area" required={!editingTable}>
             <select
-              {...register('areaId', { required: 'Area is required' })}
-              className="h-9 w-full rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 text-sm outline-none focus:border-[var(--color-primary)]"
+              aria-label="Playing Area"
+              value={areaId}
+              onChange={(event) => setAreaChoice(event.target.value)}
+              className={selectClass}
+              required={!editingTable}
             >
+              <option value="">Choose an area</option>
               {areas.map((area) => (
                 <option key={area.id} value={area.id}>
                   {area.name}
@@ -112,25 +119,35 @@ export function CreateTableModal({
               ))}
             </select>
           </FormField>
-
-          <FormField label="Default Format">
+          <FormField label="Pricing Tier" required>
             <select
-              {...register('format')}
-              className="h-9 w-full rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 text-sm outline-none focus:border-[var(--color-primary)]"
+              aria-label="Pricing Tier"
+              value={configurationId}
+              onChange={(event) => setTierChoice(event.target.value)}
+              className={selectClass}
+              required
             >
-              <option value="American">American</option>
-              <option value="Singaporean">Singaporean</option>
-              <option value="Hong Kong">Hong Kong</option>
+              <option value="">Choose a pricing tier</option>
+              {options.map((tier) => (
+                <option key={tier.id} value={tier.id}>
+                  {tier.name}
+                  {tier.enabled ? '' : ' (disabled)'}
+                </option>
+              ))}
             </select>
           </FormField>
         </div>
-
         <div className="flex justify-end gap-2 pt-2">
           <Button type="button" variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit">
-            {isEdit ? 'Save Changes' : 'Create Table'}
+          <Button
+            type="submit"
+            disabled={
+              saving || !options.some(({ id }) => id === configurationId)
+            }
+          >
+            {editingTable ? 'Save Changes' : 'Create Table'}
           </Button>
         </div>
       </form>

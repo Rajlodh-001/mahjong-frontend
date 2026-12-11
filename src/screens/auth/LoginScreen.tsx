@@ -1,21 +1,31 @@
-import { useForm } from 'react-hook-form';
-import { useNavigate } from 'react-router-dom';
-import toast from 'react-hot-toast';
-import { useAppDispatch } from '@/app/hooks';
-import { normalizeApiError } from '@/lib/http/axiosClient';
-import { signIn } from '@/modules/session/sessionApi';
-import { signedIn } from '@/modules/session/sessionSlice';
-import { Button } from '@/components';
+import { authenticate } from "@/modules/session/sessionApi";
+import { normalizeApiError } from "@/lib/http/axiosClient";
+import { useState } from "react";
+import { Controller, useForm } from "react-hook-form";
+import { Link, useNavigate } from "react-router-dom";
+import toast from "react-hot-toast";
+import {
+  Button,
+  FormField,
+  Input,
+  PhoneInput,
+  isValidTenDigitPhone,
+} from "@/components";
+import { useAppDispatch } from "@/app/hooks";
+import { signedIn } from "@/modules/session/sessionSlice";
 
 interface LoginValues {
   email: string;
+  mobileNumber: string;
   password: string;
 }
 
 export default function LoginScreen() {
   const navigate = useNavigate();
   const dispatch = useAppDispatch();
+  const [mode, setMode] = useState<"email" | "mobile">("email");
   const {
+    control,
     register,
     handleSubmit,
     formState: { errors, isSubmitting },
@@ -23,9 +33,20 @@ export default function LoginScreen() {
 
   const onSubmit = async (values: LoginValues) => {
     try {
-      const tokens = await signIn(values.email.trim(), values.password);
-      dispatch(signedIn(tokens));
-      navigate('/');
+      const session = await authenticate(
+        mode,
+        (mode === "email" ? values.email : values.mobileNumber).trim(),
+        values.password,
+      );
+      dispatch(signedIn(session));
+      navigate(
+        session.portalRole === "super_admin"
+          ? "/super-admin/organizations"
+          : "/",
+        {
+          replace: true,
+        },
+      );
     } catch (error) {
       toast.error(normalizeApiError(error).message);
     }
@@ -38,39 +59,95 @@ export default function LoginScreen() {
         <p className="typo-body mt-0.5">Access your parlor dashboard.</p>
       </div>
 
-      <div className="space-y-1.5">
-        <label className="typo-label block">Email</label>
-        <input
-          type="email"
-          placeholder="manager@margaery.club"
-          className="h-9 w-full rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 text-sm text-[var(--text-primary)] outline-none focus:border-[var(--color-primary)]"
-          {...register('email', { required: 'Email is required' })}
-        />
-        {errors.email && (
-          <p className="text-xs text-[var(--color-danger)]">
-            {errors.email.message}
-          </p>
-        )}
+      <div className="grid grid-cols-2 gap-1 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-muted)] p-1">
+        <button
+          type="button"
+          onClick={() => setMode("email")}
+          className={`cursor-pointer rounded-[var(--radius-sm)] py-1.5 text-xs font-medium transition-colors ${
+            mode === "email"
+              ? "bg-[var(--bg-card)] text-[var(--text-primary)] shadow-[var(--shadow-sm)]"
+              : "text-[var(--text-secondary)]"
+          }`}
+        >
+          Email
+        </button>
+        <button
+          type="button"
+          onClick={() => setMode("mobile")}
+          className={`cursor-pointer rounded-[var(--radius-sm)] py-1.5 text-xs font-medium transition-colors ${
+            mode === "mobile"
+              ? "bg-[var(--bg-card)] text-[var(--text-primary)] shadow-[var(--shadow-sm)]"
+              : "text-[var(--text-secondary)]"
+          }`}
+        >
+          Mobile (E.164)
+        </button>
       </div>
 
-      <div className="space-y-1.5">
-        <label className="typo-label block">Password</label>
-        <input
+      {mode === "email" ? (
+        <FormField label="Email" required error={errors.email?.message}>
+          <Input
+            type="email"
+            placeholder="user@example.com"
+            maxLength={254}
+            error={Boolean(errors.email)}
+            {...register("email", {
+              required: mode === "email" ? "Email is required" : false,
+            })}
+          />
+        </FormField>
+      ) : (
+        <FormField
+          label="Mobile Number"
+          required
+          error={errors.mobileNumber?.message}
+        >
+          <Controller
+            name="mobileNumber"
+            control={control}
+            rules={{
+              required: mode === "mobile" ? "Mobile number is required" : false,
+              validate: (v) =>
+                mode !== "mobile" ||
+                isValidTenDigitPhone(v ?? "") ||
+                "Enter country code and 10-digit mobile number",
+            }}
+            render={({ field }) => (
+              <PhoneInput
+                value={field.value ?? ""}
+                onChange={field.onChange}
+                error={Boolean(errors.mobileNumber)}
+              />
+            )}
+          />
+        </FormField>
+      )}
+
+      <FormField label="Password" required error={errors.password?.message}>
+        <Input
           type="password"
           placeholder="••••••••"
-          className="h-9 w-full rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 text-sm text-[var(--text-primary)] outline-none focus:border-[var(--color-primary)]"
-          {...register('password', { required: 'Password is required' })}
+          error={Boolean(errors.password)}
+          {...register("password", {
+            required: "Password is required",
+            maxLength: { value: 72, message: "Max 72 characters" },
+          })}
         />
-        {errors.password && (
-          <p className="text-xs text-[var(--color-danger)]">
-            {errors.password.message}
-          </p>
-        )}
-      </div>
+      </FormField>
 
       <Button type="submit" className="w-full" disabled={isSubmitting}>
         Sign in
       </Button>
+
+      <Link to="/forgot-password" className="typo-label">
+        Forgot password?
+      </Link>
+
+      <div className="flex items-center justify-center text-xs text-[var(--text-secondary)]">
+        <Link to="/register" className="hover:text-[var(--color-primary)]">
+          Create an account
+        </Link>
+      </div>
     </form>
   );
 }

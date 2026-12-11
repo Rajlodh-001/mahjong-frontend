@@ -1,158 +1,158 @@
-import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
-import toast from 'react-hot-toast';
-import { useAppDispatch, useAppSelector } from '@/app/hooks';
-import { normalizeApiError } from '@/lib/http/axiosClient';
-import {
-  listOrganizations,
-  listStores,
-  signOut,
-  type TenantOption,
-} from './sessionApi';
-import {
-  selectOrganization,
-  selectInitialOrganization,
-  selectStore,
-  signedOut,
-} from './sessionSlice';
-
-const selectClass =
-  'typo-caption min-w-0 max-w-48 rounded border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 py-1 text-[var(--text-primary)]';
+import { useEffect, useState } from "react";
+import toast from "react-hot-toast";
+import { Building2 } from "lucide-react";
+import { useAppDispatch, useAppSelector } from "@/app/hooks";
+import { Button, Dropdown, FormField, Input, Modal } from "@/components";
+import { selectOrganization, selectStore } from "./sessionSlice";
+import { can, tenantApi } from "./tenantApi";
 
 export function TenantSwitcher() {
   const dispatch = useAppDispatch();
-  const { tokens, organizationId, storeId } = useAppSelector(
+  const { sessionId, organizationId, storeId } = useAppSelector(
     (state) => state.session,
   );
-  const accessToken = tokens?.accessToken;
-  const [organizations, setOrganizations] = useState<{
-    token: string;
-    items: TenantOption[];
-  }>();
-  const [stores, setStores] = useState<{
-    token: string;
-    organizationId: string;
-    items: TenantOption[];
-  }>();
+  const scope = {
+    sessionId: sessionId ?? "",
+    organizationId: organizationId ?? "",
+  };
+  const organizations = tenantApi.useOrganizationsQuery(scope.sessionId, {
+    skip: !sessionId,
+  });
+  const stores = tenantApi.useStoresQuery(scope, {
+    skip: !sessionId || !organizationId,
+  });
+  const permissions = tenantApi.usePermissionsQuery(scope, {
+    skip: !sessionId || !organizationId,
+  });
+  const [createStore, creating] = tenantApi.useCreateStoreMutation();
+  const [createFor, setCreateFor] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!accessToken) return;
-    const controller = new AbortController();
-    void listOrganizations(controller.signal)
-      .then((items) => {
-        if (controller.signal.aborted) return;
-        setOrganizations({ token: accessToken, items });
-        dispatch(
-          selectInitialOrganization({
-            accessToken,
-            organizationId: items[0]?.id ?? null,
-          }),
-        );
-      })
-      .catch((error: unknown) => {
-        if (controller.signal.aborted) return;
-        setOrganizations({ token: accessToken, items: [] });
-        toast.error(normalizeApiError(error).message);
-      });
-    return () => controller.abort();
-  }, [accessToken, dispatch]);
+    const available = organizations.currentData;
+    if (available && !available.some((item) => item.id === organizationId))
+      dispatch(selectOrganization(available[0]?.id ?? null));
+  }, [dispatch, organizationId, organizations.currentData]);
 
   useEffect(() => {
-    if (!accessToken || !organizationId) return;
-    const controller = new AbortController();
-    void listStores(organizationId, controller.signal)
-      .then((items) => {
-        if (controller.signal.aborted) return;
-        setStores({ token: accessToken, organizationId, items });
-        dispatch(
-          selectStore({ organizationId, storeId: items[0]?.id ?? null }),
-        );
-      })
-      .catch((error: unknown) => {
-        if (controller.signal.aborted) return;
-        setStores({ token: accessToken, organizationId, items: [] });
-        toast.error(normalizeApiError(error).message);
-      });
-    return () => controller.abort();
-  }, [accessToken, organizationId, dispatch]);
+    const available = stores.currentData;
+    if (
+      organizationId &&
+      available &&
+      !available.some((item) => item.id === storeId)
+    )
+      dispatch(
+        selectStore({ organizationId, storeId: available[0]?.id ?? null }),
+      );
+  }, [dispatch, organizationId, storeId, stores.currentData]);
 
-  if (!tokens)
-    return (
-      <Link className="typo-label" to="/login">
-        Sign in
-      </Link>
-    );
+  const canCreate =
+    !!organizationId &&
+    can(permissions.currentData?.permissions ?? [], "create", "Store");
 
-  const loadedOrganizations =
-    organizations?.token === accessToken ? organizations : undefined;
-  const loadedStores =
-    stores?.token === accessToken && stores?.organizationId === organizationId
-      ? stores
-      : undefined;
+  const activeOrg = organizations.currentData?.find(
+    (item) => item.id === organizationId,
+  );
+  const orgLabel =
+    activeOrg?.name ??
+    (organizations.isError
+      ? "Organizations unavailable"
+      : organizations.currentData
+        ? "No organizations"
+        : "Loading organizations…");
 
-  function endSession() {
-    if (!tokens) return;
-    dispatch(signedOut());
-    void signOut(tokens.refreshToken).catch((error: unknown) =>
-      toast.error(normalizeApiError(error).message),
-    );
-  }
+  const storeOptions = (stores.currentData ?? []).map(({ id, name }) => ({
+    label: name,
+    value: id,
+  }));
+  const storePlaceholder = !organizationId
+    ? "Select organization"
+    : stores.isError
+      ? "Stores unavailable"
+      : stores.currentData
+        ? "No stores"
+        : "Loading stores…";
 
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-2">
-      <select
+      <div
         aria-label="Organization"
-        className={selectClass}
-        disabled={!loadedOrganizations?.items.length}
-        value={organizationId ?? ''}
-        onChange={(event) =>
-          dispatch(selectOrganization(event.target.value || null))
-        }
+        className="flex h-8 max-w-52 items-center gap-1.5 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-card)] px-2.5 text-xs font-medium text-[var(--text-primary)]"
       >
-        <option value="" disabled>
-          {loadedOrganizations ? 'No organizations' : 'Loading organizations…'}
-        </option>
-        {loadedOrganizations?.items.map(({ id, name }) => (
-          <option key={id} value={id}>
-            {name}
-          </option>
-        ))}
-      </select>
-      <select
-        aria-label="Store"
-        className={selectClass}
-        disabled={!loadedStores?.items.length}
-        value={storeId ?? ''}
-        onChange={(event) => {
+        <Building2 className="h-3.5 w-3.5 shrink-0 text-[var(--icon-accent)]" />
+        <span className="truncate">{orgLabel}</span>
+      </div>
+      <Dropdown
+        ariaLabel="Store"
+        size="sm"
+        options={storeOptions}
+        value={storeId ?? ""}
+        placeholder={storePlaceholder}
+        disabled={!stores.currentData?.length}
+        onChange={(value) => {
           if (organizationId)
             dispatch(
               selectStore({
                 organizationId,
-                storeId: event.target.value || null,
+                storeId: value || null,
               }),
             );
         }}
+      />
+      {organizations.isError && (
+        <Button size="sm" onClick={() => void organizations.refetch()}>
+          Retry organizations
+        </Button>
+      )}
+      {stores.isError && (
+        <Button size="sm" onClick={() => void stores.refetch()}>
+          Retry stores
+        </Button>
+      )}
+      {canCreate && (
+        <Button size="sm" variant="secondary" onClick={() => setCreateFor(organizationId)}>
+          Create store
+        </Button>
+      )}
+      <Modal
+        open={!!createFor && createFor === organizationId && canCreate}
+        title="Create store"
+        onClose={() => setCreateFor(null)}
       >
-        <option value="" disabled>
-          {!organizationId
-            ? 'Select an organization'
-            : loadedStores
-              ? 'No stores'
-              : 'Loading stores…'}
-        </option>
-        {loadedStores?.items.map(({ id, name }) => (
-          <option key={id} value={id}>
-            {name}
-          </option>
-        ))}
-      </select>
-      <button
-        className="typo-caption underline"
-        type="button"
-        onClick={endSession}
-      >
-        Sign out
-      </button>
+        <form
+          className="space-y-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const name = String(
+              new FormData(event.currentTarget).get("name"),
+            ).trim();
+            if (!name || creating.isLoading || createFor !== organizationId)
+              return;
+            void createStore({ ...scope, name })
+              .unwrap()
+              .then(async ({ id }) => {
+                await stores.refetch().unwrap();
+                dispatch(
+                  selectStore({
+                    organizationId: scope.organizationId,
+                    storeId: id,
+                  }),
+                );
+                setCreateFor(null);
+                toast.success("Store created");
+              })
+              .catch((error: { message?: string }) =>
+                toast.error(error.message ?? "Store creation failed"),
+              );
+          }}
+        >
+          <FormField label="Store name" required>
+            <Input required name="name" maxLength={120} />
+          </FormField>
+          <Button type="submit" disabled={creating.isLoading}>
+            Save store
+          </Button>
+        </form>
+      </Modal>
     </div>
   );
 }

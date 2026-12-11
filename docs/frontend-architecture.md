@@ -11,7 +11,7 @@
 | **Build & Core** | Vite, React 19, TypeScript, `pnpm` | Fast dev server, ESM bundling, strict type safety, and `pnpm` package management |
 | **Routing** | `react-router-dom` | Nested route layouts and auth/tenant/CASL route guards |
 | **State Management** | `@reduxjs/toolkit`, `react-redux` | Global client state (auth session, active Org/Store, UI/filter state, derived selectors) |
-| **API & Caching** | `axios` + **RTK Query** (custom Axios `baseQuery`) | REST communication and automatic tenant headers. RTK Query caching and JWT refresh are planned. |
+| **API & Caching** | `axios` + **RTK Query** (custom Axios `baseQuery`) | REST communication and automatic tenant headers. RTK Query caches scoped data, and Axios rotates expired access tokens. |
 | **UI & Styling** | Tailwind CSS, `lucide-react` | Utility-first styling for custom UI primitives (`Button`, `Drawer`, `Modal`, `Badge`) and icons |
 | **Data Tables** | Custom `DataTable` component | Server-paginated, sortable, filterable tables (bookings, customers, staff, audit logs) |
 | **Booking Calendar** | Custom `BookingCalendarView` component | Visual table/room time-slot scheduling and drag-and-drop rescheduling |
@@ -212,7 +212,7 @@ src/modules/bookings/
    - The shared Axios interceptor reads the selection at request time. Within the configured `/api/v1` base it sends `Authorization: Bearer <accessToken>` on protected calls. It sends `X-Organization-Id` on `/organization` and `/stores` requests, and both tenant headers on `/store` requests when those selections exist. Discovery for `/organizations` and public auth calls omit tenant headers. Axios leaves unrelated URLs alone.
    - Use `/organization/roles`, `/store/tables`, and similar relative paths in feature clients. Tenant IDs go in the headers. Keep resource IDs in URLs. Axios sends only the organization header for `GET /me/permissions?audience=customer`. Other feature clients can set `tenantScope: 'organization'` explicitly when they need that scope.
 2. **Current integration**
-   - Email/password sign-in, organization and store discovery, and sign-out use the backend. Reloading clears the in-memory session. Automatic token refresh, API-backed dashboard data, permission-driven navigation, and tenant-keyed RTK Query caches remain planned.
+   - Email/password sign-in, organization and store discovery, and sign-out use the backend. On reload, the current tab restores its token pair and tenant selection from session storage and revalidates them with the backend before rendering protected screens. Sign-out clears session storage and the API cache.
    - Feature API clients should include the selected organization and store in cache keys once caching is added. The URL alone is shared across tenants.
 
 ---
@@ -261,7 +261,7 @@ Errors are handled in **three isolated tiers** so failures degrade gracefully wi
 3. **Global Error Handling**
    - **Axios error handling (`src/lib/http/axiosClient.ts`):**
      - Normalizes backend `HttpErrorFilter` payloads (`statusCode`, `message`, `requestId`) into a typed `ApiError`.
-     - Sign-in and tenant discovery display normalized request errors. Automatic token refresh is planned.
+     - Sign-in and tenant discovery display normalized request errors. Axios coalesces concurrent protected requests that need token refresh.
    - **Redux Error Middleware (`rtkErrorMiddleware.ts`):** Catches unhandled RTK Query rejections (e.g., `500`, `503 Service Unavailable`, network timeout) and triggers `react-hot-toast` (`toast.error(message)`) unless the caller handles it inline.
    - **`<GlobalErrorBoundary>` (`src/app/providers.tsx`):** Wraps the entire app above `<RouterProvider>` as a final safety net, rendering a `StatusLayout` recovery page with a full reload action.
 

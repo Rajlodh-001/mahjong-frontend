@@ -1,30 +1,34 @@
-import { useState } from 'react';
-import { Badge, DateTimeButton, PageHeader, Tabs } from '@/components';
 import {
-  CinemaSeatMap,
-  TableAllotmentDrawer,
-  useTablesMap,
-} from '@/modules/tables';
-import type { PlayingAreaId } from '@/utils/data/tables/inventory/tablesInventory';
+  TableBookingDetailsModal,
+  type TableBookingSelection,
+} from '@/modules/bookings/components/TableBookingDetailsModal';
+import { TableActions } from '@/modules/tables/components/TableActions';
+import { useState } from 'react';
+import toast from 'react-hot-toast';
+import { Badge, DateTimeButton, PageHeader, Tabs } from '@/components';
+import { BookingFlowModal } from '@/modules/bookings';
+import { CinemaSeatMap, useTablesMap } from '@/modules/tables';
+import type {
+  ParlorTable,
+  PlayingAreaId,
+} from '@/utils/data/tables/inventory/tablesInventory';
 
 export default function TablesMapScreen() {
+  const [chosenDate, setSelectedDate] = useState<string>();
+  const [bookingTable, setBookingTable] = useState<ParlorTable | null>(null);
+  const [tableDetails, setTableDetails] = useState<TableBookingSelection>();
+  const workspace = useTablesMap(chosenDate);
+  const selectedDate = workspace.date;
   const {
     slots,
     areas,
     selectedSlotId,
     selectedArea,
     visibleTables,
-    selectedTable,
     stats,
     setSlot,
     setArea,
-    openTableDrawer,
-    closeTableDrawer,
-    toggleMaintenance,
-    allotTable,
-  } = useTablesMap();
-
-  const [selectedDate, setSelectedDate] = useState('2026-12-07');
+  } = workspace;
 
   return (
     <div className="space-y-6">
@@ -54,6 +58,7 @@ export default function TablesMapScreen() {
           <button
             key={slot.id}
             type="button"
+            title={slot.label}
             onClick={() => setSlot(slot.id)}
             className={`cursor-pointer rounded-[var(--radius-md)] border px-3 py-1.5 text-xs font-medium transition-colors ${
               selectedSlotId === slot.id
@@ -61,7 +66,7 @@ export default function TablesMapScreen() {
                 : 'border-[var(--border-default)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
             }`}
           >
-            {slot.label}
+            {`${slot.start} – ${slot.end}`}
           </button>
         ))}
       </div>
@@ -76,14 +81,58 @@ export default function TablesMapScreen() {
         ]}
       />
 
-      <CinemaSeatMap tables={visibleTables} onSelectTable={openTableDrawer} />
-
-      <TableAllotmentDrawer
-        table={selectedTable}
-        onClose={closeTableDrawer}
-        onToggleMaintenance={toggleMaintenance}
-        onAllotTable={allotTable}
+      <CinemaSeatMap
+        slots={slots}
+        tables={visibleTables}
+        onSelectTable={(id) => {
+          const table = visibleTables.find((t) => t.id === id);
+          if (!table) return;
+          if (table.bookingType === 'maintenance') {
+            toast.error(`${table.name} is currently under maintenance`);
+            return;
+          }
+          if (
+            table.seats.length &&
+            table.seats.every((s) => s.status !== 'free')
+          ) {
+            setTableDetails({
+              table,
+              date: selectedDate,
+              slotId: table.slotId,
+            });
+            return;
+          }
+          setBookingTable(table);
+        }}
       />
+
+      {tableDetails && (
+        <TableBookingDetailsModal
+          selection={tableDetails}
+          slot={slots.find(({ id }) => id === tableDetails.slotId)}
+          onClose={() => setTableDetails(undefined)}
+        />
+      )}
+
+      {bookingTable && (
+        <BookingFlowModal
+          open
+          onClose={() => setBookingTable(null)}
+          preferredTable={bookingTable.id}
+          initialDate={selectedDate}
+          initialSlot={selectedSlotId}
+          initialFlow={
+            bookingTable.bookingType === 'open'
+              ? 'open_join'
+              : bookingTable.isVip
+                ? 'private'
+                : 'open_host'
+          }
+          initialFormat={bookingTable.format}
+          initialSkillLevel={bookingTable.skillLevel}
+        />
+      )}
+      <TableActions workspace={workspace} />
     </div>
   );
 }

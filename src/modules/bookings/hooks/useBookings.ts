@@ -1,116 +1,300 @@
-import { useMemo } from 'react';
+import { useState } from 'react';
 import toast from 'react-hot-toast';
 import { useAppDispatch, useAppSelector } from '@/app/hooks';
+import { useTenantAccess } from '@/modules/access/hooks/useTenantAccess';
+import { useSubmissionKey } from '@/lib/http/submissionKey';
 import type {
   BookingFlowType,
-  MahjongFormat,
-  SkillLevel,
+  BookingRecord,
+  WaitlistEntry,
 } from '@/utils/data/bookings/list/bookingsData';
+import type { ParlorTable } from '@/utils/data/tables/inventory/tablesInventory';
+import type { TableBookingSelection } from '../components/TableBookingDetailsModal';
+import { bookingsApi, type Booking } from '../api/bookingsApi';
 import {
-  addToWaitlist,
   closeBookingModal,
-  createBooking,
-  joinOpenTable,
   openBookingModal,
-  recordBookingPayment,
   setFormatFilter,
   setSkillFilter,
 } from '../store/bookingsSlice';
-import { allotBookingToTable } from '@/modules/tables/store/tablesSlice';
 
-export function useBookings() {
+const status: Record<Booking['status'], BookingRecord['status']> = {
+  held: 'Held',
+  confirmed: 'Confirmed',
+  'checked-in': 'Checked in',
+  completed: 'Completed',
+  cancelled: 'Cancelled',
+  'no-show': 'No-show',
+};
+const winds = ['east', 'south', 'west', 'north'] as const;
+
+export function useBookings(
+  filters: { fromDate?: string; toDate?: string; slotId?: string } = {},
+) {
   const dispatch = useAppDispatch();
-  const { records, waitlist, filterFormat, filterSkill, modalOpen } =
-    useAppSelector((state) => state.bookings);
-
-  const filteredRecords = useMemo(() => {
-    return records.filter((r) => {
-      if (filterFormat !== 'All' && r.format !== filterFormat) return false;
-      if (filterSkill !== 'All' && r.skill !== filterSkill) return false;
-      return true;
-    });
-  }, [records, filterFormat, filterSkill]);
-
-  const openTables = useMemo(
-    () =>
-      filteredRecords.filter(
-        (r) => r.flow === 'open_host' && r.seatsBooked < r.maxSeats,
-      ),
-    [filteredRecords],
+  const access = useTenantAccess();
+  const scope = { ...access.scope, storeId: access.storeId ?? '' };
+  const ready = !!scope.storeId && access.allows('read', 'Booking', 'store');
+  const { filterFormat, filterSkill, modalOpen } = useAppSelector(
+    (state) => state.bookings,
   );
+  const tables =
+    bookingsApi.useOptionsQuery({ ...scope, name: 'tables' }, { skip: !ready })
+      .currentData?.items ?? [];
+  const formats =
+    bookingsApi.useOptionsQuery(
+      { ...scope, name: 'game-formats' },
+      { skip: !ready },
+    ).currentData?.items ?? [];
+  const levels =
+    bookingsApi.useOptionsQuery(
+      { ...scope, name: 'skill-levels' },
+      { skip: !ready },
+    ).currentData?.items ?? [];
+  const slots =
+    bookingsApi.useTimeSlotsQuery(scope, { skip: !ready }).currentData?.items ??
+    [];
+  const filterKey = JSON.stringify([scope, filters, filterFormat, filterSkill]);
+  const [paging, setPaging] = useState({ key: '', page: 1 });
+  const page = paging.key === filterKey ? paging.page : 1;
+  const query = bookingsApi.useBookingsQuery(
+    {
+      ...scope,
+      ...filters,
+      page,
+      limit: 10,
+      formatId: formats.find(({ name }) => name === filterFormat)?.id,
+      skillLevelId: levels.find(({ name }) => name === filterSkill)?.id,
+    },
+    { skip: !ready },
+  );
+  const meta = query.currentData?.meta;
+  const [change, saving] = bookingsApi.useChangeBookingMutation();
+  const [preferredBooking, setPreferredBooking] = useState<{
+    tableId: string;
+    date?: string;
+    slotId?: string;
+    flow?: BookingFlowType;
+    format?: string;
+    skillLevel?: string;
+  }>();
+  const [tableDetails, setTableDetails] = useState<TableBookingSelection>();
+  const submission = useSubmissionKey();
+  const records: BookingRecord[] = (query.currentData?.items ?? [])
+    .map((row): BookingRecord => ({
+      id: row.id,
+      ref: row.ref ?? row.id,
+      flow:
+        row.bookingFlow === 'join'
+          ? 'open_join'
+          : row.bookingFlow === 'host'
+            ? 'open_host'
+            : 'private',
+      hostName: row.customerName,
+      tableName: tables.find(({ id }) => id === row.tableId)?.name ?? '—',
+      format: formats.find(({ id }) => id === row.gameFormatId)?.name ?? '—',
+      skill: levels.find(({ id }) => id === row.skillLevelId)?.name ?? '—',
+      slotLabel:
+        slots.find(({ id }) => id === row.slotTemplateId)?.label ?? '—',
+      seatsBooked: (row.seatPositions ?? []).length,
+      seatNumbers: (row.seatPositions ?? []).map(
+        (wind) => winds.indexOf(wind) + 1,
+      ),
+      maxSeats: 4,
+      amountInr: (row.amountMinorUnits ?? 0) / 100,
+      paymentStatus:
+        row.paymentStatus === 'successful'
+          ? 'Successful'
+          : row.paymentStatus === 'pending'
+            ? 'Pending'
+            : row.paymentStatus === 'refund_pending'
+              ? 'Refund pending'
+              : row.paymentStatus === 'refunded'
+                ? 'Refunded'
+                : row.paymentStatus === 'cancelled'
+                  ? 'Cancelled'
+                  : '—',
+      paymentMode: row.paymentMode ?? undefined,
+      paymentMethod: row.paymentMethod ?? undefined,
+      paymentRef: row.paymentRef ?? undefined,
+      status: status[row.status],
+    }))
+    .filter(
+      (row) =>
+        (filterFormat === 'All' || row.format === filterFormat) &&
+        (filterSkill === 'All' || row.skill === filterSkill),
+    );
 
   return {
-    records: filteredRecords,
-    openTables,
-    waitlist,
+    pagination: meta
+      ? {
+          page,
+          totalPages: meta.totalPages,
+          totalItems: meta.total,
+          onPageChange: (page: number) => setPaging({ key: filterKey, page }),
+        }
+      : undefined,
+    formats,
+    levels,
+    tables,
+    slots,
+    rawBookings: query.currentData?.items ?? [],
+    records,
+    isLoading: query.isLoading,
+    busy: saving.isLoading,
+    ready,
+    preferredBooking,
+    tableDetails,
+    closeTableDetails: () => setTableDetails(undefined),
+    openTables: records.filter(
+      (row) =>
+        row.flow === 'open_host' &&
+        row.status === 'Confirmed' &&
+        row.seatsBooked < row.maxSeats,
+    ),
+    waitlist: [] as WaitlistEntry[],
     filterFormat,
     filterSkill,
-    modalOpen,
-    openModal: () => dispatch(openBookingModal()),
-    closeModal: () => dispatch(closeBookingModal()),
-    setFormat: (f: MahjongFormat | 'All') => dispatch(setFormatFilter(f)),
-    setSkill: (s: SkillLevel | 'All') => dispatch(setSkillFilter(s)),
-    submitNewBooking: (payload: {
-      flow: BookingFlowType;
-      hostName: string;
-      customerPhone?: string;
-      format: MahjongFormat;
-      skill: SkillLevel;
-      slotLabel: string;
-      tableId?: string;
-      tableName?: string;
-      seatsBooked?: number;
-      seatNumbers?: Array<1 | 2 | 3 | 4>;
-      openSeats?: number;
-      paymentMode?: 'pay_now' | 'pay_later' | 'upi_link';
-      paymentMethod?: 'UPI' | 'NetBanking' | 'Card' | 'Cash' | 'Wallet';
-      paymentRef?: string;
-    }) => {
-      const ref = `BK-${1046 + records.length}`;
-      dispatch(createBooking(payload));
-      if (payload.tableId && payload.seatNumbers?.length) {
-        dispatch(
-          allotBookingToTable({
-            tableId: payload.tableId,
-            bookingRef: ref,
-            playerName: payload.hostName,
-            mode: payload.flow === 'private' ? 'private' : 'open',
-            seatNumbers: payload.seatNumbers,
-            format: payload.format,
-            skillLevel: payload.skill,
-          }),
-        );
+    modalOpen: modalOpen && ready,
+    openModal: () => {
+      setPreferredBooking(undefined);
+      dispatch(openBookingModal());
+    },
+    openModalForTable: (
+      table: ParlorTable,
+      date: string,
+      slotId = table.slotId,
+    ) => {
+      if (table.bookingType === 'maintenance') {
+        toast.error(`${table.name} is currently under maintenance`);
+        return;
       }
-      toast.success(
-        payload.flow === 'private'
-          ? 'Private table booked (all 4 seats blocked)'
-          : payload.flow === 'open_host'
-            ? 'Open table hosted! WhatsApp invite link ready.'
-            : `Joined ${payload.tableName ?? 'table'} (${payload.seatsBooked ?? 1} seat)`,
-      );
+      if (table.seats.length && table.seats.every((s) => s.status !== 'free')) {
+        setTableDetails({ table, date, slotId });
+        return;
+      }
+      setPreferredBooking({
+        tableId: table.id,
+        date,
+        slotId: slotId ?? table.slotId,
+        flow:
+          table.bookingType === 'open'
+            ? 'open_join'
+            : table.isVip
+              ? 'private'
+              : 'open_host',
+        format: table.format,
+        skillLevel: table.skillLevel,
+      });
+      dispatch(openBookingModal());
+    },
+    closeModal: () => {
+      setPreferredBooking(undefined);
       dispatch(closeBookingModal());
     },
-    reserveOpenSeat: (bookingId: string, seatsToReserve = 1) => {
-      dispatch(joinOpenTable({ bookingId, seatsToReserve }));
-      toast.success(`Reserved ${seatsToReserve} seat(s) on open table`);
+    setFormat: (value: string) => dispatch(setFormatFilter(value)),
+    setSkill: (value: string) => dispatch(setSkillFilter(value)),
+    reserveOpenSeat: (id: string, _seats = 1) => {
+      const record = query.currentData?.items.find((row) => row.id === id);
+      if (record) {
+        setPreferredBooking({
+          tableId: record.tableId,
+          date: record.slotDate ?? record.startsAt.slice(0, 10),
+          slotId: record.slotTemplateId ?? undefined,
+        });
+        dispatch(openBookingModal());
+      }
     },
-    recordPayment: (payload: {
+    recordPayment: (input: {
       bookingId: string;
       paymentMethod: 'UPI' | 'NetBanking' | 'Card' | 'Cash' | 'Wallet';
       paymentRef?: string;
+      skipConfirm?: boolean;
     }) => {
-      dispatch(recordBookingPayment(payload));
-      toast.success(`Payment verified via ${payload.paymentMethod}`);
+      if (
+        saving.isLoading ||
+        input.paymentMethod === 'Wallet' ||
+        !access.allows('recordPayment', 'Payment', 'store')
+      )
+        return;
+      if (
+        !input.skipConfirm &&
+        !window.confirm(
+          `Record this payment as received via ${input.paymentMethod}?`,
+        )
+      )
+        return;
+      const data = {
+        paymentMethod: input.paymentMethod,
+        ...(input.paymentRef ? { paymentRef: input.paymentRef } : {}),
+      };
+      void change({
+        scope,
+        id: input.bookingId,
+        action: 'record-payment',
+        data,
+        key: submission.for({ id: input.bookingId, data }),
+      })
+        .unwrap()
+        .then(() => {
+          submission.clear();
+          toast.success('Payment recorded');
+        })
+        .catch((error: { message?: string }) =>
+          toast.error(error.message ?? 'Payment failed'),
+        );
     },
-    joinWaitlist: (payload: {
-      playerName: string;
-      slotLabel: string;
-      format: MahjongFormat;
-      skill: SkillLevel;
-      seatsNeeded: number;
-    }) => {
-      dispatch(addToWaitlist(payload));
-      toast.success('Added to slot waitlist');
+    cancelBooking: (bookingId: string, overrideReason?: string) => {
+      if (saving.isLoading || !access.allows('cancel', 'Booking', 'store'))
+        return;
+      const trimmed = overrideReason?.trim();
+      const data =
+        trimmed && trimmed.length >= 5 ? { overrideReason: trimmed } : {};
+      void change({
+        scope,
+        id: bookingId,
+        action: 'cancel',
+        data,
+        key: submission.for({ id: bookingId, action: 'cancel', data }),
+      })
+        .unwrap()
+        .then(() => {
+          submission.clear();
+          toast.success('Booking cancelled and seats released');
+        })
+        .catch((error: { message?: string }) =>
+          toast.error(error.message ?? 'Cancel failed'),
+        );
+    },
+    recordRefund: (
+      bookingId: string,
+      reason = 'Refund issued at parlor counter',
+    ) => {
+      if (saving.isLoading || !access.allows('refund', 'Payment', 'store'))
+        return;
+      const trimmed = reason.trim();
+      const data = {
+        reason:
+          trimmed.length >= 5 ? trimmed : 'Refund issued at parlor counter',
+      };
+      void change({
+        scope,
+        id: bookingId,
+        action: 'record-refund',
+        data,
+        key: submission.for({ id: bookingId, action: 'record-refund', data }),
+      })
+        .unwrap()
+        .then(() => {
+          submission.clear();
+          toast.success('Refund marked as completed');
+        })
+        .catch((error: { message?: string }) =>
+          toast.error(error.message ?? 'Refund update failed'),
+        );
+    },
+    joinWaitlist: (_request: unknown) => {
+      toast('Waitlist is unavailable');
     },
   };
 }

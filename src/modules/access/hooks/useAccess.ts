@@ -1,77 +1,181 @@
 import { useState } from 'react';
 import toast from 'react-hot-toast';
-import {
-  INITIAL_ROLES_PERMISSIONS,
-  INITIAL_STAFF_USERS,
-  type RolePermissionEntry,
-  type StaffRoleName,
-  type StaffUserRecord,
+import { tenantApi } from '@/modules/session/tenantApi';
+import type {
+  StaffUserRecord,
+  RolePermissionEntry,
 } from '@/utils/data/access/users/accessData';
+import { accessApi, type RoleGrant } from '../api/accessApi';
+import { useTenantAccess } from './useTenantAccess';
+
+export const permissionKey = (permission: {
+  action: string;
+  resource: string;
+}) => `${permission.action}:${permission.resource}`;
 
 export function useAccess() {
-  const [users, setUsers] = useState<StaffUserRecord[]>(INITIAL_STAFF_USERS);
-  const [roles, setRoles] = useState<RolePermissionEntry[]>(
-    INITIAL_ROLES_PERMISSIONS,
+  const access = useTenantAccess();
+  const canReadOrg = access.allows('read', 'RoleAssignment', 'organization');
+  const canReadStore =
+    !!access.storeId && access.allows('read', 'RoleAssignment', 'store');
+  const scope = {
+    ...access.scope,
+    storeId: canReadOrg ? undefined : (access.storeId ?? undefined),
+  };
+  const [invite, inviting] = accessApi.useInviteStaffMutation();
+  const [page, setPage] = useState(1);
+  const members = accessApi.useMembersQuery(
+    { ...scope, page },
+    { skip: !canReadOrg && !canReadStore },
   );
-  const [userModalOpen, setUserModalOpen] = useState(false);
-
-  const addUser = (payload: {
-    name: string;
-    email: string;
-    phone: string;
-    role: StaffRoleName;
-    storeScope: string;
-  }) => {
-    setUsers((prev) => [
-      {
-        id: `u-${Date.now()}`,
-        name: payload.name.trim(),
-        email: payload.email.trim(),
-        phone: payload.phone.trim(),
-        role: payload.role,
-        storeScope: payload.storeScope,
-        status: 'Active',
+  const rolesQuery = accessApi.useRolesQuery(access.scope, {
+    skip: !canReadOrg,
+  });
+  const storesQuery = tenantApi.useStoresQuery(access.scope, {
+    skip: !access.enabled,
+  });
+  const stores = (storesQuery.currentData ?? []).filter(
+    (store) => canReadOrg || store.id === access.storeId,
+  );
+  const [grant, granting] = accessApi.useGrantMutation();
+  const [changeStatus, changing] = accessApi.useMemberStatusMutation();
+  const [savePermission, saving] = accessApi.useSetPermissionMutation();
+  const [modalScope, setModalScope] = useState('');
+  const scopeKey = `${scope.sessionId}:${scope.organizationId}:${scope.storeId ?? ''}`;
+  const canManage = access.allows(
+    'managePermissions',
+    'RoleAssignment',
+    'organization',
+  );
+  const users: StaffUserRecord[] = (members.currentData?.items ?? []).flatMap(
+    (member) =>
+      member.roles.map((role) => ({
+        id: `${member.userId}:${role.role}:${role.storeId ?? ''}`,
+        userId: member.userId,
+        name:
+          member.email?.split('@')[0] ?? member.mobileNumber ?? member.userId,
+        email: member.email ?? '—',
+        phone: member.mobileNumber ?? '—',
+        role: role.role,
+        storeScope: role.storeId
+          ? (stores.find(({ id }) => id === role.storeId)?.name ?? role.storeId)
+          : 'All Stores',
+        status: member.enabled ? 'Active' : 'Disabled',
+      })),
+  );
+  const roles = (rolesQuery.currentData?.roles ?? []).map(
+    (role) =>
+      ({
+        ...role,
+        role: role.name,
+        scope: role.scope === 'store' ? 'Store' : 'Organization',
+        permissions: role.permissions
+          .filter(({ enabled }) => enabled)
+          .map(permissionKey),
+        availablePermissions: role.permissions.map(permissionKey),
+        description: '',
+      }) satisfies Omit<RolePermissionEntry, 'role'> & {
+        role: string;
+        availablePermissions: string[];
       },
-      ...prev,
-    ]);
-    setUserModalOpen(false);
-    toast.success(`User "${payload.name.trim()}" added`);
-  };
-
-  const toggleUserStatus = (id: string) => {
-    setUsers((prev) =>
-      prev.map((u) =>
-        u.id === id
-          ? { ...u, status: u.status === 'Active' ? 'Disabled' : 'Active' }
-          : u,
-      ),
-    );
-    toast.success('User status updated');
-  };
-
-  const toggleRolePermission = (roleId: string, perm: string) => {
-    setRoles((prev) =>
-      prev.map((r) => {
-        if (r.id !== roleId) return r;
-        const exists = r.permissions.includes(perm);
-        return {
-          ...r,
-          permissions: exists
-            ? r.permissions.filter((p) => p !== perm)
-            : [...r.permissions, perm],
-        };
-      }),
-    );
-    toast.success('Role permissions updated');
-  };
+  );
+  const report = (error: unknown) =>
+    toast.error((error as { message?: string }).message ?? 'Request failed');
 
   return {
     users,
     roles,
-    userModalOpen,
-    setUserModalOpen,
-    addUser,
-    toggleUserStatus,
-    toggleRolePermission,
+    stores,
+    activeStoreId: access.storeId,
+    page,
+    setPage,
+    members,
+    canReadOrg,
+    canReadStore,
+    canManage,
+    busy:
+      inviting.isLoading ||
+      granting.isLoading ||
+      changing.isLoading ||
+      saving.isLoading,
+    userModalOpen: modalScope === scopeKey,
+    setUserModalOpen: (open: boolean) => setModalScope(open ? scopeKey : ''),
+    async inviteUser(email: string, role: RoleGrant, storeId?: string) {
+      if (inviting.isLoading || (!canReadOrg && !canReadStore)) return false;
+      try {
+        await invite({ scope, email, role, targetStoreId: storeId }).unwrap();
+        setModalScope('');
+        toast.success('Staff invitation created');
+        return true;
+      } catch (error) {
+        report(error);
+        return false;
+      }
+    },
+    async addUser({
+      userId,
+      role,
+      storeId,
+    }: {
+      userId: string;
+      role: RoleGrant;
+      storeId?: string;
+    }) {
+      if (granting.isLoading || (!canReadOrg && !canReadStore)) return false;
+      try {
+        await grant({
+          scope,
+          userId,
+          role,
+          targetStoreId: storeId,
+          operation: 'grant',
+        }).unwrap();
+        setModalScope('');
+        toast.success('Staff access granted');
+        return true;
+      } catch (error) {
+        report(error);
+        return false;
+      }
+    },
+    async toggleUserStatus(user: StaffUserRecord) {
+      if (!canManage || !user.userId || changing.isLoading) return;
+      try {
+        await changeStatus({
+          ...access.scope,
+          userId: user.userId,
+          enabled: user.status === 'Disabled',
+        }).unwrap();
+        toast.success('User status updated');
+      } catch (error) {
+        report(error);
+      }
+    },
+    async toggleRolePermission(roleId: string, key: string) {
+      const role = rolesQuery.currentData?.roles.find(
+        ({ id }) => id === roleId,
+      );
+      const permission = role?.permissions.find(
+        (item) => permissionKey(item) === key,
+      );
+      if (
+        !canManage ||
+        role?.name === 'OrgOwner' ||
+        !permission ||
+        saving.isLoading
+      )
+        return;
+      try {
+        await savePermission({
+          ...access.scope,
+          roleId,
+          permissionId: permission.id,
+          enabled: !permission.enabled,
+        }).unwrap();
+        toast.success('Permission updated');
+      } catch (error) {
+        report(error);
+      }
+    },
   };
 }

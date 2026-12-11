@@ -3,6 +3,7 @@ export type PlayingAreaId = string;
 
 export interface PlayingArea {
   id: PlayingAreaId;
+  isPrivateLounge?: boolean;
   name: string;
 }
 
@@ -26,8 +27,11 @@ export interface ParlorTable {
   name: string;
   areaId: PlayingAreaId;
   areaName: string;
-  format: 'American' | 'Singaporean' | 'Hong Kong';
-  skillLevel?: 'Beginner' | 'Intermediate' | 'Advanced';
+  isVip?: boolean;
+  configurationId?: string;
+  isShareable?: boolean;
+  format: string;
+  skillLevel?: string;
   slotId: string;
   bookingRef?: string;
   bookingType?: 'private' | 'open' | 'maintenance';

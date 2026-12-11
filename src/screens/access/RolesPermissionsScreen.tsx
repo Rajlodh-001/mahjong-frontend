@@ -50,10 +50,35 @@ const PERMISSION_SECTIONS = [
 
 export default function RolesPermissionsScreen() {
   const vm = useAccess();
-  const [selectedRoleId, setSelectedRoleId] = useState(vm.roles[0]?.id ?? 'r-1');
+  const [selectedRoleId, setSelectedRoleId] = useState('');
 
   const activeRole =
     vm.roles.find((r) => r.id === selectedRoleId) ?? vm.roles[0];
+
+  const sections = PERMISSION_SECTIONS.map((section) => ({
+    ...section,
+    items: section.items.filter(({ key }) =>
+      activeRole?.availablePermissions.includes(key),
+    ),
+  }));
+  const otherPermissions =
+    activeRole?.availablePermissions.filter(
+      (key) =>
+        !sections.some((section) =>
+          section.items.some((item) => item.key === key),
+        ),
+    ) ?? [];
+  const permissionSections = [
+    ...sections,
+    {
+      id: 'additional',
+      title: 'Additional Permissions',
+      items: otherPermissions.map((key) => ({
+        key,
+        label: key.replace(':', ' · '),
+      })),
+    },
+  ].filter(({ items }) => items.length > 0);
 
   return (
     <div className="space-y-6">
@@ -83,7 +108,7 @@ export default function RolesPermissionsScreen() {
           </Card>
 
           <div className="space-y-4">
-            {PERMISSION_SECTIONS.map((section) => (
+            {permissionSections.map((section) => (
               <Card key={section.id} className="space-y-3">
                 <h4 className="typo-label text-[var(--color-primary)]">
                   {section.title}
@@ -106,6 +131,11 @@ export default function RolesPermissionsScreen() {
                           type="button"
                           role="switch"
                           aria-checked={enabled}
+                          disabled={
+                            !vm.canManage ||
+                            vm.busy ||
+                            activeRole.role === 'OrgOwner'
+                          }
                           onClick={() =>
                             vm.toggleRolePermission(activeRole.id, item.key)
                           }

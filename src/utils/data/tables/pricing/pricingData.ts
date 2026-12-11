@@ -1,9 +1,9 @@
 export interface BaseTablePricing {
   id: string;
-  tableType: 'Normal' | 'VIP';
+  tableType: 'Normal' | 'VIP' | 'Premium' | 'Private Room';
   label: string;
   allowsSingleSeat: boolean;
-  privateTablePriceInr: number;
+  privateTablePriceInr: number | null;
   openSeatPriceInr: number | null;
 }
 

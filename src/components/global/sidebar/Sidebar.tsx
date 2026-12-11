@@ -11,6 +11,7 @@ import {
   filterNavigationByPermission,
   SIDEBAR_NAVIGATION,
   type NavItem,
+  type NavSection,
   type PermissionChecker,
 } from '@/config/navigation';
 
@@ -23,6 +24,7 @@ export interface SidebarUser {
 interface SidebarProps {
   collapsed: boolean;
   onToggleCollapse: () => void;
+  navigation?: NavSection[];
   canAccess?: PermissionChecker;
   user?: SidebarUser;
   onQuickAction?: () => void;
@@ -50,13 +52,14 @@ function SidebarDivider() {
 export function Sidebar({
   collapsed,
   onToggleCollapse,
+  navigation = SIDEBAR_NAVIGATION,
   canAccess,
   user = DEFAULT_USER,
   onQuickAction,
   quickActionLabel = 'New Booking',
 }: SidebarProps) {
   const { pathname } = useLocation();
-  const sections = filterNavigationByPermission(SIDEBAR_NAVIGATION, canAccess);
+  const sections = filterNavigationByPermission(navigation, canAccess);
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({
     dashboard: true,
   });

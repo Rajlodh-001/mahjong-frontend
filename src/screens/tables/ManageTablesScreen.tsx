@@ -1,3 +1,4 @@
+import { TableActions } from '@/modules/tables/components/TableActions';
 import { Edit2, Plus, ShieldAlert, ShieldCheck } from 'lucide-react';
 import {
   Badge,
@@ -12,12 +13,10 @@ import {
   CreateTableModal,
   useTablesMap,
 } from '@/modules/tables';
-import {
-  getSlotById,
-  type ParlorTable,
-} from '@/utils/data/tables/inventory/tablesInventory';
+import { type ParlorTable } from '@/utils/data/tables/inventory/tablesInventory';
 
 export default function ManageTablesScreen() {
+  const workspace = useTablesMap();
   const {
     slots,
     areas,
@@ -38,7 +37,7 @@ export default function ManageTablesScreen() {
     submitNewTable,
     submitEditTable,
     toggleMaintenance,
-  } = useTablesMap();
+  } = workspace;
 
   const columns: DataTableColumn<ParlorTable>[] = [
     {
@@ -57,10 +56,10 @@ export default function ManageTablesScreen() {
       key: 'slot',
       header: 'Slot & Timing',
       render: (t) => {
-        const slot = getSlotById(t.slotId);
+        const slot = slots.find(({ id }) => id === t.slotId);
         return (
           <span className="text-xs text-[var(--text-secondary)]">
-            {slot?.label ?? t.slotId}
+            {slot ? `${slot.start} – ${slot.end}` : t.slotId}
           </span>
         );
       },
@@ -77,7 +76,7 @@ export default function ManageTablesScreen() {
         const free = t.seats.filter((s) => s.status === 'free').length;
         return (
           <Badge tone={free > 0 ? 'success' : 'neutral'}>
-            {free}/4 Free
+            {free}/{t.seats.length} Free
           </Badge>
         );
       },
@@ -159,6 +158,7 @@ export default function ManageTablesScreen() {
           <button
             key={slot.id}
             type="button"
+            title={slot.label}
             onClick={() => setSlot(slot.id)}
             className={`cursor-pointer rounded-[var(--radius-md)] border px-3 py-1.5 text-xs font-medium transition-colors ${
               selectedSlotId === slot.id
@@ -166,7 +166,7 @@ export default function ManageTablesScreen() {
                 : 'border-[var(--border-default)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
             }`}
           >
-            {slot.label}
+            {`${slot.start} – ${slot.end}`}
           </button>
         ))}
       </div>
@@ -216,6 +216,7 @@ export default function ManageTablesScreen() {
       />
 
       <CreateTableModal
+        configurations={workspace.configurations}
         open={createTableOpen}
         areas={areas}
         defaultAreaId={selectedArea}
@@ -224,6 +225,7 @@ export default function ManageTablesScreen() {
         onCreateTable={submitNewTable}
         onUpdateTable={submitEditTable}
       />
+      <TableActions workspace={workspace} />
     </div>
   );
 }

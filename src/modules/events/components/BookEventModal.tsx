@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
-import { Button, Dropdown, FormField, Input, Modal } from '@/components';
+import { Button, Dropdown, FormField, Input, Modal, PhoneInput } from '@/components';
 import type { ParlorEvent } from '@/utils/data/events/list/eventsData';
 
 interface BookEventModalProps {
@@ -89,12 +89,7 @@ export function BookEventModal({
             />
           </FormField>
           <FormField label="Phone Number">
-            <Input
-              type="tel"
-              placeholder="+91 98765 43210"
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-            />
+            <PhoneInput value={phone} onChange={setPhone} />
           </FormField>
         </div>
 

@@ -13,17 +13,32 @@ import {
   type DataTableBadgeTone,
   type DataTableColumn,
 } from '@/components';
-import { useAppDispatch, useAppSelector } from '@/app/hooks';
-import {
-  addGameLevel,
-  toggleGameLevel,
-  updateGameLevel,
-} from '@/modules/games/store/gamesSlice';
+import { useTenantAccess } from '@/modules/access/hooks/useTenantAccess';
+import { setupApi } from '@/modules/tables/api/setupApi';
 import type { GameLevelConfig } from '@/utils/data/games/config/gamesData';
 
 export default function GameLevelsScreen() {
-  const dispatch = useAppDispatch();
-  const levels = useAppSelector((state) => state.games.levels);
+  const access = useTenantAccess();
+  const scope = { ...access.scope, storeId: access.storeId ?? '' };
+  const query = setupApi.useSetupRowsQuery(
+    { ...scope, resource: 'levels', page: 1 },
+    {
+      skip:
+        !access.enabled || !access.allows('read', 'SkillLevel', 'organization'),
+    },
+  );
+  const [save, saving] = setupApi.useSaveSetupMutation();
+  const canCreate = access.allows('create', 'SkillLevel', 'organization');
+  const canEdit = access.allows('update', 'SkillLevel', 'organization');
+  const levels: GameLevelConfig[] = (query.currentData?.items ?? []).map(
+    (row) => ({
+      id: row.id,
+      name: row.name ?? '',
+      description: row.description ?? '',
+      isActive: row.isActive ?? false,
+      badgeTone: (row.badgeTone ?? 'neutral') as DataTableBadgeTone,
+    }),
+  );
 
   const [modalMode, setModalMode] = useState<'create' | 'edit' | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -47,19 +62,36 @@ export default function GameLevelsScreen() {
     setBadgeTone(lvl.badgeTone);
   };
 
-  const handleSave = () => {
+  const persist = async (data: object, id?: string) => {
+    if (saving.isLoading || (id ? !canEdit : !canCreate)) return false;
+    try {
+      await save({ scope, resource: 'levels', id, data }).unwrap();
+      toast.success(id ? 'Changes saved' : 'Entry added');
+      return true;
+    } catch (error) {
+      toast.error(
+        (error as { message?: string }).message ?? 'Could not save changes',
+      );
+      return false;
+    }
+  };
+
+  const handleSave = async () => {
     if (!name.trim()) {
       toast.error('Level name is required');
       return;
     }
-    if (modalMode === 'create') {
-      dispatch(addGameLevel({ name, description, badgeTone }));
-      toast.success(`Level "${name}" added`);
-    } else if (editingId) {
-      dispatch(updateGameLevel({ id: editingId, name, description, badgeTone }));
-      toast.success(`Level "${name}" updated`);
-    }
-    setModalMode(null);
+    if (
+      await persist(
+        {
+          name: name.trim(),
+          description: description.trim() || null,
+          badgeTone,
+        },
+        editingId ?? undefined,
+      )
+    )
+      setModalMode(null);
   };
 
   const columns: DataTableColumn<GameLevelConfig>[] = [
@@ -88,17 +120,20 @@ export default function GameLevelsScreen() {
       header: 'Actions',
       render: (l) => (
         <div className="flex items-center gap-2">
-          <Button size="sm" variant="secondary" onClick={() => openEdit(l)}>
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => openEdit(l)}
+            disabled={!canEdit}
+          >
             <Edit2 className="h-3.5 w-3.5" />
             Edit
           </Button>
           <Button
             size="sm"
             variant={l.isActive ? 'danger' : 'primary'}
-            onClick={() => {
-              dispatch(toggleGameLevel(l.id));
-              toast.success(l.isActive ? 'Level disabled' : 'Level enabled');
-            }}
+            disabled={!canEdit || saving.isLoading}
+            onClick={() => void persist({ isActive: !l.isActive }, l.id)}
           >
             {l.isActive ? 'Disable' : 'Enable'}
           </Button>
@@ -113,7 +148,7 @@ export default function GameLevelsScreen() {
         title="Game Levels"
         subtitle="Configure self-declared player skill levels available during booking."
         actions={
-          <Button size="sm" onClick={openCreate}>
+          <Button size="sm" onClick={openCreate} disabled={!canCreate}>
             <Plus className="h-3.5 w-3.5" />
             Add Level
           </Button>
@@ -166,7 +201,9 @@ export default function GameLevelsScreen() {
             <Button variant="secondary" onClick={() => setModalMode(null)}>
               Cancel
             </Button>
-            <Button onClick={handleSave}>Save Level</Button>
+            <Button onClick={handleSave} disabled={saving.isLoading}>
+              Save Level
+            </Button>
           </div>
         </div>
       </Modal>

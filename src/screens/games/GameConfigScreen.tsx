@@ -11,17 +11,33 @@ import {
   PageHeader,
   type DataTableColumn,
 } from '@/components';
-import { useAppDispatch, useAppSelector } from '@/app/hooks';
-import {
-  addGameFormat,
-  toggleGameFormat,
-  updateGameFormat,
-} from '@/modules/games/store/gamesSlice';
+import { useTenantAccess } from '@/modules/access/hooks/useTenantAccess';
+import { setupApi } from '@/modules/tables/api/setupApi';
 import type { GameFormatConfig } from '@/utils/data/games/config/gamesData';
 
 export default function GameConfigScreen() {
-  const dispatch = useAppDispatch();
-  const formats = useAppSelector((state) => state.games.formats);
+  const access = useTenantAccess();
+  const scope = { ...access.scope, storeId: access.storeId ?? '' };
+  const query = setupApi.useSetupRowsQuery(
+    { ...scope, resource: 'formats', page: 1 },
+    {
+      skip:
+        !access.enabled || !access.allows('read', 'GameFormat', 'organization'),
+    },
+  );
+  const [save, saving] = setupApi.useSaveSetupMutation();
+  const canCreate = access.allows('create', 'GameFormat', 'organization');
+  const canEdit = access.allows('update', 'GameFormat', 'organization');
+  const formats: GameFormatConfig[] = (query.currentData?.items ?? []).map(
+    (row) => ({
+      id: row.id,
+      name: row.name ?? '',
+      description: row.description ?? '',
+      isActive: row.isActive ?? false,
+      code: row.code ?? '',
+      seatsPerTable: row.seatsPerTable ?? 4,
+    }),
+  );
 
   const [modalMode, setModalMode] = useState<'create' | 'edit' | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -48,34 +64,37 @@ export default function GameConfigScreen() {
     setDescription(fmt.description);
   };
 
-  const handleSave = () => {
+  const persist = async (data: object, id?: string) => {
+    if (saving.isLoading || (id ? !canEdit : !canCreate)) return false;
+    try {
+      await save({ scope, resource: 'formats', id, data }).unwrap();
+      toast.success(id ? 'Changes saved' : 'Entry added');
+      return true;
+    } catch (error) {
+      toast.error(
+        (error as { message?: string }).message ?? 'Could not save changes',
+      );
+      return false;
+    }
+  };
+
+  const handleSave = async () => {
     if (!name.trim() || !code.trim()) {
       toast.error('Format name and code are required');
       return;
     }
-    if (modalMode === 'create') {
-      dispatch(
-        addGameFormat({
-          name,
-          code,
-          seatsPerTable: Number(seatsPerTable) || 4,
-          description,
-        }),
-      );
-      toast.success(`Game format "${name}" added`);
-    } else if (editingId) {
-      dispatch(
-        updateGameFormat({
-          id: editingId,
-          name,
-          code,
-          seatsPerTable: Number(seatsPerTable) || 4,
-          description,
-        }),
-      );
-      toast.success(`Game format "${name}" updated`);
-    }
-    setModalMode(null);
+    if (
+      await persist(
+        {
+          name: name.trim(),
+          code: code.trim(),
+          seatsPerTable: Number(seatsPerTable),
+          description: description.trim() || null,
+        },
+        editingId ?? undefined,
+      )
+    )
+      setModalMode(null);
   };
 
   const columns: DataTableColumn<GameFormatConfig>[] = [
@@ -114,17 +133,20 @@ export default function GameConfigScreen() {
       header: 'Actions',
       render: (f) => (
         <div className="flex items-center gap-2">
-          <Button size="sm" variant="secondary" onClick={() => openEdit(f)}>
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => openEdit(f)}
+            disabled={!canEdit}
+          >
             <Edit2 className="h-3.5 w-3.5" />
             Edit
           </Button>
           <Button
             size="sm"
             variant={f.isActive ? 'danger' : 'primary'}
-            onClick={() => {
-              dispatch(toggleGameFormat(f.id));
-              toast.success(f.isActive ? 'Format disabled' : 'Format enabled');
-            }}
+            disabled={!canEdit || saving.isLoading}
+            onClick={() => void persist({ isActive: !f.isActive }, f.id)}
           >
             {f.isActive ? 'Disable' : 'Enable'}
           </Button>
@@ -139,7 +161,7 @@ export default function GameConfigScreen() {
         title="Game Config"
         subtitle="Configure available Mahjong game formats and table seat rules."
         actions={
-          <Button size="sm" onClick={openCreate}>
+          <Button size="sm" onClick={openCreate} disabled={!canCreate}>
             <Plus className="h-3.5 w-3.5" />
             Add Format
           </Button>
@@ -194,7 +216,9 @@ export default function GameConfigScreen() {
             <Button variant="secondary" onClick={() => setModalMode(null)}>
               Cancel
             </Button>
-            <Button onClick={handleSave}>Save Format</Button>
+            <Button onClick={handleSave} disabled={saving.isLoading}>
+              Save Format
+            </Button>
           </div>
         </div>
       </Modal>
