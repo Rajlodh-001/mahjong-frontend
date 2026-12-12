@@ -180,9 +180,9 @@ export function BookingFlowModal({
     }
   };
 
-  const handlePhoneLookup = async () => {
+  const handlePhoneLookup = async (targetPhone = phone) => {
     if (!ready || lookingUp.isFetching) return;
-    const entered = phone.trim();
+    const entered = targetPhone.trim();
     if (!entered) {
       openQuickCustomerPopup('');
       return;
@@ -503,6 +503,9 @@ export function BookingFlowModal({
                       onChange={(next) => {
                         setPhone(next);
                         setCustomerId('');
+                        if (isValidTenDigitPhone(next)) {
+                          void handlePhoneLookup(next);
+                        }
                       }}
                     />
                   </div>
@@ -511,7 +514,8 @@ export function BookingFlowModal({
                     size="sm"
                     variant="secondary"
                     className="shrink-0"
-                    onClick={handlePhoneLookup}
+                    disabled={!isValidTenDigitPhone(phone) || lookingUp.isFetching}
+                    onClick={() => void handlePhoneLookup()}
                   >
                     Lookup
                   </Button>
