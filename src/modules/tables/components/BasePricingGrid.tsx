@@ -4,16 +4,18 @@ import type { BaseTablePricing } from '@/utils/data/tables/pricing/pricingData';
 
 interface BasePricingGridProps {
   items: BaseTablePricing[];
+  disabled?: boolean;
   onChangePrice: (
     id: string,
     field: 'privateTablePriceInr' | 'openSeatPriceInr',
-    value: number,
+    value: number | null,
   ) => void;
-  onSave: (tableType: string) => void;
+  onSave: (id: string) => void;
 }
 
 export function BasePricingGrid({
   items,
+  disabled,
   onChangePrice,
   onSave,
 }: BasePricingGridProps) {
@@ -26,11 +28,11 @@ export function BasePricingGrid({
               <h3 className="typo-h3">{item.label}</h3>
               <p className="typo-caption">
                 {item.allowsSingleSeat
-                  ? 'Supports both full private table and per-seat open/join'
+                  ? 'Per-seat rates apply to shareable tables'
                   : 'Full private table booking only (no single-seat booking)'}
               </p>
             </div>
-            <Badge tone={item.tableType === 'VIP' ? 'accent' : 'primary'}>
+            <Badge tone={item.tableType === 'Normal' ? 'primary' : 'accent'}>
               {item.tableType}
             </Badge>
           </div>
@@ -39,13 +41,16 @@ export function BasePricingGrid({
             <FormField label="Book Table Price (₹)">
               <Input
                 type="number"
+                disabled={disabled}
                 min={0}
-                value={item.privateTablePriceInr}
+                value={item.privateTablePriceInr ?? ''}
+                placeholder="Set a rate"
+                step="0.01"
                 onChange={(e) =>
                   onChangePrice(
                     item.id,
                     'privateTablePriceInr',
-                    Number(e.target.value) || 0,
+                    e.target.value === '' ? null : e.target.valueAsNumber,
                   )
                 }
               />
@@ -55,13 +60,16 @@ export function BasePricingGrid({
               <FormField label="Per-Seat Price (₹)">
                 <Input
                   type="number"
+                  disabled={disabled}
                   min={0}
-                  value={item.openSeatPriceInr ?? 0}
+                  value={item.openSeatPriceInr ?? ''}
+                  placeholder="Set a rate"
+                  step="0.01"
                   onChange={(e) =>
                     onChangePrice(
                       item.id,
                       'openSeatPriceInr',
-                      Number(e.target.value) || 0,
+                      e.target.value === '' ? null : e.target.valueAsNumber,
                     )
                   }
                 />
@@ -70,7 +78,19 @@ export function BasePricingGrid({
           </div>
 
           <div className="flex justify-end">
-            <Button size="sm" onClick={() => onSave(item.tableType)}>
+            <Button
+              size="sm"
+              disabled={
+                disabled ||
+                item.privateTablePriceInr === null ||
+                !Number.isFinite(item.privateTablePriceInr) ||
+                item.privateTablePriceInr < 0 ||
+                (item.openSeatPriceInr !== null &&
+                  (!Number.isFinite(item.openSeatPriceInr) ||
+                    item.openSeatPriceInr < 0))
+              }
+              onClick={() => onSave(item.id)}
+            >
               <Save className="h-3.5 w-3.5" />
               Save Base Rates
             </Button>

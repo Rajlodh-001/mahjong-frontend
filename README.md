@@ -31,3 +31,7 @@ If you are developing a production application, we recommend enabling type-aware
 
 See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
 # mahjong-frontend
+
+## Connect to the backend
+
+The Axios client defaults to `http://localhost:3000/api/v1`. Set `VITE_API_URL` to use a different API base. Start the backend, sign in with an account that has a staff assignment, then select an organization and store in the dashboard. Axios sends the corresponding tenant headers for API requests. Feature screens continue to use fixture data. See the [frontend architecture](docs/frontend-architecture.md#6-multi-tenancy-auth--rbac-alignment-with-backend).

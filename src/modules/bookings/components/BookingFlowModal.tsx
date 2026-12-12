@@ -1,7 +1,17 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useState } from 'react';
 import toast from 'react-hot-toast';
-import { UserPlus } from 'lucide-react';
-import { useAppSelector } from '@/app/hooks';
+import { AlertTriangle, UserPlus } from 'lucide-react';
+import { formatPrice } from '@/lib/formatPrice';
+import { useSubmissionKey } from '@/lib/http/submissionKey';
+import {
+  customersApi,
+  type Customer,
+} from '@/modules/customers/api/customersApi';
+import { useTablesMap } from '@/modules/tables/hooks/useTablesMap';
+import { bookingsApi } from '../api/bookingsApi';
+import { SeatHoldMessage } from './SeatHoldMessage';
+import { useBookingFormHold } from '../hooks/useBookingFormHold';
+import type { ApiError } from '@/lib/http/axiosClient';
 import {
   Button,
   DateTimeButton,
@@ -9,62 +19,64 @@ import {
   FormField,
   Input,
   Modal,
+  PhoneInput,
+  isValidTenDigitPhone,
 } from '@/components';
-import type {
-  BookingFlowType,
-  MahjongFormat,
-  SkillLevel,
-} from '@/utils/data/bookings/list/bookingsData';
-import {
-  INITIAL_CUSTOMERS,
-  type CustomerWalletRecord,
-} from '@/utils/data/customers/list/customersData';
-
-interface NewBookingPayload {
-  flow: BookingFlowType;
-  hostName: string;
-  customerPhone?: string;
-  format: MahjongFormat;
-  skill: SkillLevel;
-  slotLabel: string;
-  tableId?: string;
-  tableName?: string;
-  seatsBooked?: number;
-  seatNumbers?: Array<1 | 2 | 3 | 4>;
-  paymentMode?: 'pay_now' | 'pay_later' | 'upi_link';
-  paymentMethod?: 'UPI' | 'NetBanking' | 'Card' | 'Cash' | 'Wallet';
-  paymentRef?: string;
-}
+import type { BookingFlowType } from '@/utils/data/bookings/list/bookingsData';
 
 interface BookingFlowModalProps {
   open: boolean;
   onClose: () => void;
-  onSubmitBooking: (values: NewBookingPayload) => void;
+  preferredTable?: string;
+  initialDate?: string;
+  initialSlot?: string;
+  initialFlow?: BookingFlowType;
+  initialSeats?: number[];
+  initialPlayerName?: string;
+  initialFormat?: string;
+  initialSkillLevel?: string;
 }
 
-const normalizePhone = (v: string) => v.replace(/[^0-9]/g, '');
+const report = (error: { message?: string }) =>
+  toast.error(error.message ?? 'Request failed');
 
 export function BookingFlowModal({
   open,
   onClose,
-  onSubmitBooking,
+  preferredTable,
+  initialDate,
+  initialSlot,
+  initialFlow,
+  initialSeats,
+  initialPlayerName,
+  initialFormat,
+  initialSkillLevel,
 }: BookingFlowModalProps) {
-  const { slots, tables, selectedSlotId } = useAppSelector(
-    (state) => state.tables,
+  const [date, setDate] = useState(initialDate ?? '');
+  const [slotId, setSlotId] = useState(initialSlot ?? '');
+  const [flow, setFlow] = useState<BookingFlowType>(initialFlow ?? 'open_join');
+  const [tableId, setTableId] = useState(preferredTable ?? '');
+  const [seatCount, setSeatCount] = useState<string>(
+    String(initialSeats?.length || 1),
   );
-  const { formats, levels } = useAppSelector((state) => state.games);
-
-  const [customers, setCustomers] =
-    useState<CustomerWalletRecord[]>(INITIAL_CUSTOMERS);
-  const [date, setDate] = useState('2026-12-09');
-  const [slotId, setSlotId] = useState(selectedSlotId || slots[0]?.id || 'slot-2');
-  const [flow, setFlow] = useState<BookingFlowType>('open_join');
-  const [tableId, setTableId] = useState('');
-  const [seatCount, setSeatCount] = useState(1);
-  const [format, setFormat] = useState<MahjongFormat>('Hong Kong');
-  const [skill, setSkill] = useState<SkillLevel>('Intermediate');
+  const [format, setFormat] = useState('');
+  const [skill, setSkill] = useState('');
   const [phone, setPhone] = useState('');
-  const [playerName, setPlayerName] = useState('');
+  const [playerName, setPlayerName] = useState(initialPlayerName ?? '');
+  const [customer, setCustomer] = useState<Customer | null>(null);
+  const customerId = customer?.id ?? '';
+  const workspace = useTablesMap(date || undefined, slotId, open);
+  const { scope, ready, slots, visibleTables, availability, hasEnded } =
+    workspace;
+  const [lookup, lookingUp] = customersApi.useLazyCustomersQuery();
+  const [createCustomer, creating] = customersApi.useCreateCustomerMutation();
+  const [submitBooking, saving] = bookingsApi.useChangeBookingMutation();
+  const { hold, start, clear, releaseSeats, isReleasing } = useBookingFormHold(
+    saving.isLoading,
+  );
+  const busy = saving.isLoading || isReleasing;
+  const customerKey = useSubmissionKey();
+  const bookingKey = useSubmissionKey();
   const [paymentMode, setPaymentMode] = useState<'pay_now' | 'pay_later'>(
     'pay_now',
   );
@@ -78,327 +90,669 @@ export function BookingFlowModal({
   const [newCustName, setNewCustName] = useState('');
   const [newCustPhone, setNewCustPhone] = useState('');
   const [newCustEmail, setNewCustEmail] = useState('');
-  const [newCustFormat, setNewCustFormat] = useState<MahjongFormat>('Hong Kong');
-  const [newCustSkill, setNewCustSkill] = useState<SkillLevel>('Intermediate');
+  const [newCustFormat, setNewCustFormat] = useState('');
+  const [newCustSkill, setNewCustSkill] = useState('');
 
-  const availableTables = useMemo(() => {
-    return tables.filter((t) => {
-      if (t.slotId !== slotId || t.bookingType === 'maintenance') return false;
-      const freeCount = t.seats.filter((s) => s.status === 'free').length;
-      if (freeCount === 0) return false;
-      const isVip =
-        t.areaId === 'vip-suite' || t.name.toLowerCase().includes('vip');
-      if (flow === 'private') return freeCount === 4;
-      if (isVip) return false; // VIP tables can only be booked privately (all 4 seats)
-      if (flow === 'open_host') return freeCount === 4;
-      return freeCount > 0 && freeCount < 4; // open_join
-    });
-  }, [tables, slotId, flow]);
+  const formatOptions = workspace.formats
+    .filter((item) => item.isActive !== false)
+    .map(({ id, name }) => ({ label: name, value: id }));
+  const levelOptions = workspace.levels
+    .filter((item) => item.isActive !== false)
+    .map(({ id, name }) => ({ label: name, value: id }));
 
-  const activeTable = useMemo(
-    () =>
-      availableTables.find((t) => t.id === tableId) ?? availableTables[0] ?? null,
-    [availableTables, tableId],
-  );
-
-  const freeSeats = useMemo(
-    () => activeTable?.seats.filter((s) => s.status === 'free') ?? [],
-    [activeTable],
-  );
+  const availableTables = hasEnded
+    ? []
+    : visibleTables.filter(({ id }) => {
+        const table = availability.find((item) => item.id === id);
+        if (!table) return false;
+        if (flow === 'open_join') {
+          return (
+            table.session?.bookingMode === 'open' &&
+            !!table.session.bookingId &&
+            table.seats.some((seat) => seat.status === 'free')
+          );
+        }
+        return (
+          table.status === 'available' &&
+          (flow === 'private' || table.isShareable)
+        );
+      });
+  const activeTable = tableId
+    ? availableTables.find(({ id }) => id === tableId)
+    : availableTables[0];
+  const liveTable = availability.find(({ id }) => id === activeTable?.id);
+  const isFirstBooking = flow !== 'open_join';
+  const joinId =
+    flow === 'open_join' ? liveTable?.session?.bookingId : undefined;
+  const freeSeats =
+    liveTable?.seats.filter((seat) => seat.status === 'free') ?? [];
   const freeCount = freeSeats.length;
-  const isFirstBooking = freeCount === 4;
+  const parsedSeats = seatCount === '' ? 1 : Number(seatCount);
+  const count = !activeTable
+    ? 0
+    : flow === 'private'
+      ? freeCount
+      : Math.max(1, parsedSeats || 1);
+  const canSelectSeats = !!activeTable && count > 0 && count <= freeCount;
+  const requestedTable = visibleTables.find(({ id }) => id === tableId);
+  const requestedTableIsFull =
+    !!requestedTable?.seats.length &&
+    requestedTable.seats.every(({ status }) => status !== 'free');
+  const bookingMode =
+    flow === 'open_join' ? 'join' : flow === 'open_host' ? 'host' : 'private';
+  const activeFormat =
+    format ||
+    (!isFirstBooking
+      ? liveTable?.session?.gameFormatId
+      : formatOptions.find(({ label }) => label === initialFormat)?.value ||
+        formatOptions[0]?.value);
+  const activeLevel =
+    skill ||
+    (!isFirstBooking
+      ? liveTable?.session?.skillLevelId
+      : levelOptions.find(({ label }) => label === initialSkillLevel)?.value ||
+        levelOptions[0]?.value);
+  const hostedSession = isFirstBooking
+    ? null
+    : (liveTable ?? availability.find(({ id }) => id === requestedTable?.id))
+        ?.session;
+  const customerDifferences = [];
+  if (
+    hostedSession &&
+    customer?.preferredFormatId &&
+    customer.preferredFormatId !== hostedSession.gameFormatId
+  ) {
+    customerDifferences.push('game format');
+  }
+  if (
+    hostedSession &&
+    customer?.skillLevelId &&
+    customer.skillLevelId !== hostedSession.skillLevelId
+  ) {
+    customerDifferences.push('difficulty');
+  }
+  const todayStr = new Intl.DateTimeFormat('en-CA').format(new Date());
+  const isToday = !workspace.date || workspace.date === todayStr;
+  const currentSlotId =
+    slots.find((slot) => !workspace.hasSlotEnded(slot, new Date()))?.id ??
+    slots[0]?.id;
+  const isAdvanceBooking =
+    !isToday || (!!currentSlotId && workspace.selectedSlotId !== currentSlotId);
+  const canCreateBooking = workspace.canCreateBooking;
+  const quote = bookingsApi.useQuoteQuery(
+    {
+      ...scope,
+      date: workspace.date,
+      slotId: workspace.selectedSlotId,
+      tableId: activeTable?.id ?? '',
+      bookingMode,
+      seatCount: flow === 'private' ? undefined : count,
+    },
+    { skip: !open || !ready || !!hold || !canSelectSeats },
+  );
 
-  useEffect(() => {
-    if (!open) return;
-    setSlotId(selectedSlotId || slots[0]?.id || 'slot-2');
-  }, [open, selectedSlotId, slots]);
-
-  useEffect(() => {
-    if (availableTables.length === 0) {
-      setTableId('');
-      return;
-    }
-    if (!availableTables.some((t) => t.id === tableId)) {
-      setTableId(availableTables[0].id);
-    }
-  }, [availableTables, tableId]);
-
-  useEffect(() => {
-    if (!activeTable) return;
-    if (flow === 'private') {
-      setSeatCount(4);
-    } else {
-      setSeatCount((prev) => Math.min(Math.max(1, prev), Math.max(1, freeCount)));
-    }
-    if (!isFirstBooking) {
-      setFormat(activeTable.format);
-      setSkill(activeTable.skillLevel ?? 'Intermediate');
-    }
-  }, [activeTable, flow, freeCount, isFirstBooking]);
+  const displayedTableId = activeTable?.id ?? requestedTable?.id ?? '';
+  const tableBookings = bookingsApi.useTableSlotBookingsQuery(
+    {
+      ...scope,
+      date: workspace.date,
+      slotId: workspace.selectedSlotId,
+      tableId: displayedTableId,
+    },
+    {
+      skip:
+        !open ||
+        !ready ||
+        !workspace.canReadBooking ||
+        !displayedTableId ||
+        !workspace.date ||
+        !workspace.selectedSlotId,
+      pollingInterval: 10_000,
+      refetchOnMountOrArgChange: true,
+    },
+  );
+  const otherHolds = (tableBookings.currentData?.bookings ?? []).filter(
+    (booking) => booking.status === 'held' && booking.bookingId !== hold?.id,
+  );
 
   const openQuickCustomerPopup = (prefillPhone = phone) => {
     setNewCustPhone(prefillPhone);
     setNewCustName(playerName);
     setNewCustEmail('');
-    setNewCustFormat(format);
-    setNewCustSkill(skill);
+    setNewCustFormat(activeFormat ?? '');
+    setNewCustSkill(activeLevel ?? '');
     setCustomerPopupOpen(true);
   };
 
-  const handlePhoneLookup = () => {
-    const clean = normalizePhone(phone);
-    if (!clean) {
+  const handleSelectTable = (nextId: string) => {
+    setTableId(nextId);
+    if (flow === 'open_join') {
+      const nextLive = availability.find(({ id }) => id === nextId);
+      if (nextLive?.session?.gameFormatId) {
+        setFormat(nextLive.session.gameFormatId);
+      }
+      if (nextLive?.session?.skillLevelId) {
+        setSkill(nextLive.session.skillLevelId);
+      }
+    }
+  };
+
+  const handlePhoneLookup = async (targetPhone = phone) => {
+    if (!ready || lookingUp.isFetching) return;
+    const entered = targetPhone.trim();
+    if (!entered) {
       openQuickCustomerPopup('');
       return;
     }
-    const found = customers.find((c) => normalizePhone(c.phone).endsWith(clean));
-    if (found) {
-      setPlayerName(found.name);
-      setPhone(found.phone);
-      if (isFirstBooking) {
-        setFormat(found.preferredFormat);
-        setSkill(found.skillLevel);
+    if (!isValidTenDigitPhone(entered)) {
+      toast.error('Enter a valid country code and 10-digit phone number');
+      return;
+    }
+    try {
+      const { items } = await lookup({
+        ...scope,
+        phone: entered,
+        page: 1,
+      }).unwrap();
+      const found = items[0];
+      if (!found) {
+        openQuickCustomerPopup(entered);
+        return;
       }
-      toast.success(`Matched customer: ${found.name}`);
-    } else {
-      toast('Number not found — add customer details');
-      openQuickCustomerPopup(phone);
+      setCustomer(found);
+      setPlayerName(found.displayName);
+      setPhone(found.phone);
+      toast.success('Customer matched');
+    } catch (error) {
+      report(error as { message?: string });
     }
   };
 
-  const handleSaveQuickCustomer = () => {
-    if (!newCustName.trim()) {
-      toast.error('Customer name is required');
+  const handleSaveQuickCustomer = async () => {
+    if (!ready || creating.isLoading) return;
+    const displayName = newCustName.trim();
+    const phone = newCustPhone.trim();
+    const email = newCustEmail.trim();
+    if (!displayName || !isValidTenDigitPhone(phone)) {
+      toast.error('Customer name and 10-digit phone number are required');
       return;
     }
-    const created: CustomerWalletRecord = {
-      id: `c-${Date.now()}`,
-      name: newCustName.trim(),
-      phone: newCustPhone.trim() || 'Walk-in',
-      preferredFormat: newCustFormat,
-      skillLevel: newCustSkill,
-      walletBalanceInr: 0,
-      creditValidUntil: '—',
+    const data = {
+      displayName,
+      phone,
+      ...(email ? { email } : {}),
+      ...(newCustFormat ? { preferredFormatId: newCustFormat } : {}),
+      ...(newCustSkill ? { skillLevelId: newCustSkill } : {}),
     };
-    setCustomers((prev) => [created, ...prev]);
-    setPlayerName(created.name);
-    setPhone(created.phone);
-    if (isFirstBooking) {
-      setFormat(created.preferredFormat);
-      setSkill(created.skillLevel);
+    try {
+      const created = await createCustomer({
+        scope,
+        data,
+        key: customerKey.for(data),
+      }).unwrap();
+      setCustomer(created);
+      setPlayerName(created.displayName);
+      setPhone(created.phone);
+      if (isFirstBooking) {
+        setFormat(newCustFormat);
+        setSkill(newCustSkill);
+      }
+      setCustomerPopupOpen(false);
+      customerKey.clear();
+      toast.success('Customer added');
+    } catch (error) {
+      report(error as { message?: string });
     }
-    setCustomerPopupOpen(false);
-    toast.success(`Customer "${created.name}" added`);
   };
 
-  const handleSubmit = () => {
-    if (!activeTable) {
-      toast.error('No available table for the selected slot and flow');
-      return;
-    }
-    if (!playerName.trim()) {
-      openQuickCustomerPopup(phone);
-      return;
-    }
-    const count = flow === 'private' ? 4 : Math.min(Math.max(1, seatCount), freeCount);
-    const chosenSeats = freeSeats.slice(0, count).map((s) => s.seatNumber);
-    const activeSlot = slots.find((s) => s.id === slotId);
+  const handleClose = async () => {
+    if (busy) return;
+    if (hold) await releaseSeats();
+    onClose();
+  };
 
-    onSubmitBooking({
-      flow,
-      hostName: playerName.trim(),
-      customerPhone: phone.trim() || undefined,
-      format: isFirstBooking ? format : activeTable.format,
-      skill: isFirstBooking ? skill : (activeTable.skillLevel ?? 'Intermediate'),
-      slotLabel: activeSlot?.label ?? slotId,
-      tableId: activeTable.id,
-      tableName: activeTable.name,
-      seatsBooked: count,
-      seatNumbers: chosenSeats,
+  const handleSubmit = async (lockSeats = false) => {
+    if (busy) return;
+
+    const payment = {
       paymentMode,
-      paymentMethod: paymentMode === 'pay_now' ? paymentMethod : undefined,
-      paymentRef: paymentMode === 'pay_now' ? paymentRef : undefined,
-    });
+      ...(paymentMode === 'pay_now'
+        ? {
+            paymentMethod,
+            ...(paymentRef.trim() ? { paymentRef: paymentRef.trim() } : {}),
+          }
+        : {}),
+    };
+    if (hold) {
+      try {
+        await submitBooking({
+          scope: hold.scope,
+          id: hold.id,
+          action: 'confirm',
+          data: payment,
+          key: bookingKey.for({ id: hold.id, payment }),
+        }).unwrap();
+        clear();
+        bookingKey.clear();
+        toast.success('Booking confirmed');
+        onClose();
+      } catch (error) {
+        if ((error as ApiError).errorCode === 'SEAT_HOLD_EXPIRED') clear();
+        report(error as ApiError);
+      }
+      return;
+    }
+    if (lockSeats && !workspace.canManageFormHold) return;
 
-    setPlayerName('');
-    setPhone('');
-    setPaymentRef('');
+    if (workspace.hasSlotEnded(workspace.activeSlot, new Date())) {
+      toast.error('This slot has ended. Choose a later slot or date.');
+      return;
+    }
+    if (
+      !canCreateBooking ||
+      !activeTable ||
+      !canSelectSeats ||
+      !quote.currentData ||
+      quote.isFetching ||
+      quote.isError ||
+      saving.isLoading
+    )
+      return;
+    if (!playerName.trim()) {
+      toast.error('Player / Host Name is required');
+      return;
+    }
+    if (isAdvanceBooking && !isValidTenDigitPhone(phone)) {
+      toast.error(
+        '10-digit phone number is required for future slots or dates',
+      );
+      return;
+    }
+    if (phone.trim() && !isValidTenDigitPhone(phone)) {
+      toast.error('Enter a valid 10-digit phone number');
+      return;
+    }
+    if (!customerId && phone.trim()) {
+      await handlePhoneLookup();
+      return;
+    }
+    if (!customerId && isAdvanceBooking) {
+      await handlePhoneLookup();
+      return;
+    }
+    if (isFirstBooking && (!activeFormat || !activeLevel)) {
+      toast.error('Select a format and difficulty');
+      return;
+    }
+    if (flow === 'open_join' && !joinId) return;
+    const orderedSeats = [...freeSeats].sort(
+      (a, b) =>
+        Number(
+          initialSeats?.includes(workspace.positions[b.position]) ?? false,
+        ) -
+        Number(
+          initialSeats?.includes(workspace.positions[a.position]) ?? false,
+        ),
+    );
+    const data = {
+      ...(customerId
+        ? { customerProfileId: customerId }
+        : { guestName: playerName.trim() }),
+      ...(flow === 'private'
+        ? {}
+        : {
+            seatPositions: orderedSeats
+              .slice(0, count)
+              .map(({ position }) => position),
+          }),
+      ...(joinId
+        ? {}
+        : {
+            date: workspace.date,
+            slotId: workspace.selectedSlotId,
+            tableId: activeTable.id,
+            bookingFlow: bookingMode,
+            gameFormatId: activeFormat,
+            skillLevelId: activeLevel,
+          }),
+      ...(lockSeats ? { hold: true, formHold: true } : payment),
+    };
+    try {
+      const booking = await submitBooking({
+        scope,
+        data,
+        id: joinId ?? undefined,
+        action: joinId ? 'join' : undefined,
+        key: bookingKey.for({ scope, joinId, data }),
+      }).unwrap();
+      bookingKey.clear();
+      if (lockSeats && booking.formHoldToken && booking.holdExpiresAt) {
+        setTableId(activeTable.id);
+        setFormat(activeFormat ?? '');
+        setSkill(activeLevel ?? '');
+        start({
+          scope,
+          id: booking.id,
+          token: booking.formHoldToken,
+          expiresAt: booking.holdExpiresAt,
+          tableName: activeTable.name,
+          playerName: booking.customerName,
+          positions: booking.seatPositions,
+          amountMinorUnits: booking.amountMinorUnits,
+        });
+        toast.success('Seats locked');
+        return;
+      }
+      if (lockSeats) {
+        toast.error('The server did not return a renewable seat lock.');
+        return;
+      }
+      toast.success('Booking confirmed');
+      onClose();
+    } catch (error) {
+      report(error as { message?: string });
+    }
   };
-
-  const formatOptions = formats
-    .filter((f) => f.isActive)
-    .map((f) => ({ label: f.name, value: f.name }));
-  const levelOptions = levels
-    .filter((l) => l.isActive)
-    .map((l) => ({ label: l.name, value: l.name }));
 
   return (
     <>
       <Modal
         open={open}
-        onClose={onClose}
+        onClose={() => void handleClose()}
         title="New Table Booking"
         subtitle="Pick date, slot, available table, seats, and player details."
         maxWidthClass="max-w-3xl"
       >
         <div className="space-y-4">
-          {/* 1. Schedule & Table */}
-          <div className="space-y-3 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-muted)]/40 p-3.5">
-            <p className="typo-label text-[var(--color-primary)]">
-              1. Schedule & Table
-            </p>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <FormField label="Booking Date">
-                <DateTimeButton
-                  mode="date"
-                  value={date}
-                  onChange={setDate}
-                  className="w-full justify-between"
-                />
-              </FormField>
-              <FormField label="3-Hour Slot">
-                <Dropdown
-                  fullWidth
-                  value={slotId}
-                  onChange={setSlotId}
-                  options={slots
-                    .filter((s) => s.isActive)
-                    .map((s) => ({ label: s.label, value: s.id }))}
-                />
-              </FormField>
+          {hold && (
+            <div
+              className="rounded-[var(--radius-md)] bg-[var(--color-warning-soft)] px-3 py-2 text-sm"
+              role="status"
+            >
+              <SeatHoldMessage
+                playerName={hold.playerName}
+                seatCount={hold.positions.length}
+              />
             </div>
-
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <FormField label="Book Table">
-                <Dropdown
-                  fullWidth
-                  value={flow}
-                  onChange={(v) => setFlow(v as BookingFlowType)}
-                  options={[
-                    { label: 'Join Table', value: 'open_join' },
-                    { label: 'Host Table', value: 'open_host' },
-                    { label: 'Private Table (All 4)', value: 'private' },
-                  ]}
-                />
-              </FormField>
-
-              <FormField label="Available Table">
-                <Dropdown
-                  fullWidth
-                  searchable
-                  value={activeTable?.id ?? ''}
-                  onChange={setTableId}
-                  placeholder="No tables available for this flow"
-                  options={availableTables.map((t) => {
-                    const free = t.seats.filter((s) => s.status === 'free').length;
-                    const isVip =
-                      t.areaId === 'vip-suite' ||
-                      t.name.toLowerCase().includes('vip');
-                    return {
-                      label: `${t.name} (${free}/4 free${isVip ? ' • VIP' : ''})`,
-                      value: t.id,
-                      description: t.areaName,
-                    };
-                  })}
-                />
-              </FormField>
-            </div>
-          </div>
-
-          {/* 2. Game & Seats */}
-          <div className="space-y-3 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-muted)]/40 p-3.5">
-            <p className="typo-label text-[var(--color-primary)]">
-              2. Seats, Format & Difficulty
-            </p>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <FormField label="No. of Seats">
-                <Input
-                  type="number"
-                  min={1}
-                  max={Math.max(1, freeCount)}
-                  disabled={flow === 'private' || !activeTable}
-                  value={flow === 'private' ? 4 : seatCount}
-                  onChange={(e) => setSeatCount(Number(e.target.value) || 1)}
-                />
-              </FormField>
-
-              <FormField label="Game Format">
-                <Dropdown
-                  fullWidth
-                  disabled={!isFirstBooking}
-                  value={format}
-                  onChange={(v) => setFormat(v as MahjongFormat)}
-                  options={formatOptions}
-                />
-              </FormField>
-
-              <FormField label="Difficulty Level">
-                <Dropdown
-                  fullWidth
-                  disabled={!isFirstBooking}
-                  value={skill}
-                  onChange={(v) => setSkill(v as SkillLevel)}
-                  options={levelOptions}
-                />
-              </FormField>
-            </div>
-
-            {!isFirstBooking && activeTable && (
-              <p className="typo-caption rounded-[var(--radius-sm)] bg-[var(--bg-surface)] px-3 py-1.5">
-                Format & difficulty locked by first player:{' '}
-                <span className="font-semibold text-[var(--text-primary)]">
-                  {activeTable.format} • {activeTable.skillLevel ?? 'Intermediate'}
-                </span>
+          )}
+          {otherHolds.length > 0 && (
+            <ul
+              aria-live="polite"
+              className="space-y-1 rounded-[var(--radius-md)] bg-[var(--color-warning-soft)] px-3 py-2 text-sm"
+            >
+              {otherHolds.map((booking) => (
+                <li key={booking.bookingId}>
+                  <SeatHoldMessage
+                    playerName={booking.playerName}
+                    seatCount={booking.seatCount}
+                  />
+                </li>
+              ))}
+            </ul>
+          )}
+          <fieldset
+            disabled={!!hold || busy}
+            className="m-0 min-w-0 space-y-4 border-0 p-0"
+          >
+            {/* 3. Player / Customer */}
+            <div className="space-y-3 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-muted)]/40 p-3.5">
+              <p className="typo-label text-[var(--color-primary)]">
+                1. Customer Details
               </p>
-            )}
-          </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <FormField
+                  label="Customer Phone"
+                  required={isAdvanceBooking}
+                  hint={
+                    isAdvanceBooking
+                      ? 'Required (+91 + 10 digits) for future slots or dates.'
+                      : 'Optional for offline walk-in in current slot; enter 10 digits to lookup.'
+                  }
+                >
+                  <div className="flex min-w-0 items-center gap-2">
+                    <div className="min-w-0 flex-1">
+                      <PhoneInput
+                        value={phone}
+                        onChange={(next) => {
+                          setPhone(next);
+                          setCustomer(null);
+                          if (isValidTenDigitPhone(next)) {
+                            void handlePhoneLookup(next);
+                          }
+                        }}
+                      />
+                    </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      className="shrink-0"
+                      disabled={
+                        !isValidTenDigitPhone(phone) || lookingUp.isFetching
+                      }
+                      onClick={() => void handlePhoneLookup()}
+                    >
+                      Lookup
+                    </Button>
+                  </div>
+                </FormField>
 
-          {/* 3. Player / Customer */}
-          <div className="space-y-3 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-muted)]/40 p-3.5">
-            <p className="typo-label text-[var(--color-primary)]">
-              3. Customer Details
-            </p>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <FormField label="Customer Phone">
-                <div className="flex gap-2">
-                  <Input
-                    type="tel"
-                    placeholder="Enter phone number..."
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                  />
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="secondary"
-                    onClick={handlePhoneLookup}
-                  >
-                    Lookup
-                  </Button>
-                </div>
-              </FormField>
-
-              <FormField label="Player / Host Name" required>
-                <div className="flex gap-2">
-                  <Input
-                    type="text"
-                    placeholder="e.g. Mei Tan"
-                    value={playerName}
-                    onChange={(e) => setPlayerName(e.target.value)}
-                  />
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="secondary"
-                    onClick={() => openQuickCustomerPopup(phone)}
-                    title="Add new customer"
-                  >
-                    <UserPlus className="h-3.5 w-3.5" />
-                  </Button>
-                </div>
-              </FormField>
+                <FormField label="Player / Host Name" required>
+                  <div className="flex min-w-0 items-center gap-2">
+                    <Input
+                      type="text"
+                      placeholder="Enter any player name..."
+                      value={playerName}
+                      onChange={(e) => {
+                        setPlayerName(e.target.value);
+                        setCustomer(null);
+                      }}
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      className="shrink-0"
+                      onClick={() => openQuickCustomerPopup(phone)}
+                      title="Add new customer"
+                    >
+                      <UserPlus className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
+                </FormField>
+              </div>
             </div>
-          </div>
+
+            {/* 2. Schedule & Table */}
+            <div className="space-y-3 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-muted)]/40 p-3.5">
+              <p className="typo-label text-[var(--color-primary)]">
+                2. Schedule & Table
+              </p>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <FormField label="Booking Date">
+                  <DateTimeButton
+                    mode="date"
+                    value={workspace.date}
+                    onChange={setDate}
+                    className="w-full justify-between"
+                  />
+                </FormField>
+                <FormField label="3-Hour Slot">
+                  <Dropdown
+                    fullWidth
+                    value={workspace.selectedSlotId}
+                    onChange={setSlotId}
+                    options={slots.map((s) => ({
+                      label: `${s.start} – ${s.end}`,
+                      value: s.id,
+                    }))}
+                  />
+                </FormField>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <FormField label="Book Table">
+                  <Dropdown
+                    fullWidth
+                    value={flow}
+                    onChange={(v) => {
+                      const nextFlow = v as BookingFlowType;
+                      setFlow(nextFlow);
+                      if (nextFlow === 'open_join' && liveTable?.session) {
+                        setFormat(liveTable.session.gameFormatId);
+                        setSkill(liveTable.session.skillLevelId);
+                      }
+                    }}
+                    options={[
+                      { label: 'Join Table', value: 'open_join' },
+                      { label: 'Host Table', value: 'open_host' },
+                      { label: 'Private Table (All 4)', value: 'private' },
+                    ]}
+                  />
+                </FormField>
+
+                <FormField label="Available Table">
+                  <Dropdown
+                    fullWidth
+                    searchable
+                    value={activeTable?.id ?? ''}
+                    onChange={handleSelectTable}
+                    placeholder={
+                      requestedTable?.name ??
+                      'No tables available for this flow'
+                    }
+                    options={availableTables.map((t) => {
+                      const free = t.seats.filter(
+                        (s) => s.status === 'free',
+                      ).length;
+                      const isVip =
+                        t.isVip ??
+                        (t.areaId === 'vip-suite' ||
+                          t.name.toLowerCase().includes('vip'));
+                      return {
+                        label: `${t.name} (${free}/${t.seats.length} free${isVip ? ' • VIP' : ''})`,
+                        value: t.id,
+                        description: t.areaName,
+                      };
+                    })}
+                  />
+                </FormField>
+              </div>
+            </div>
+
+            {/* 2. Game & Seats */}
+            <div className="space-y-3 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-muted)]/40 p-3.5">
+              <p className="typo-label text-[var(--color-primary)]">
+                3. Seats, Format & Difficulty
+              </p>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <FormField label="No. of Seats">
+                  <Input
+                    type="number"
+                    min={1}
+                    max={Math.max(1, freeCount)}
+                    disabled={flow === 'private' || !activeTable}
+                    value={
+                      hold
+                        ? hold.positions.length
+                        : !activeTable
+                          ? ''
+                          : flow === 'private'
+                            ? freeCount
+                            : seatCount
+                    }
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      if (raw === '') {
+                        setSeatCount('');
+                        return;
+                      }
+                      const num = Number(raw);
+                      if (!Number.isNaN(num)) {
+                        setSeatCount(
+                          String(
+                            Math.min(Math.max(1, num), Math.max(1, freeCount)),
+                          ),
+                        );
+                      }
+                    }}
+                    onBlur={() => {
+                      if (seatCount === '' || Number(seatCount) < 1) {
+                        setSeatCount('1');
+                      }
+                    }}
+                  />
+                </FormField>
+
+                <FormField label="Game Format">
+                  <Dropdown
+                    fullWidth
+                    value={activeFormat ?? ''}
+                    onChange={setFormat}
+                    options={formatOptions}
+                  />
+                </FormField>
+
+                <FormField label="Difficulty Level">
+                  <Dropdown
+                    fullWidth
+                    value={activeLevel ?? ''}
+                    onChange={setSkill}
+                    options={levelOptions}
+                  />
+                </FormField>
+              </div>
+
+              {hostedSession && (
+                <div className="space-y-2">
+                  <div className="typo-caption space-y-1 rounded-[var(--radius-sm)] bg-[var(--bg-surface)] px-3 py-1.5">
+                    <p>
+                      Hosted table format & difficulty:{' '}
+                      <span className="font-semibold text-[var(--text-primary)]">
+                        {workspace.formats.find(
+                          ({ id }) => id === hostedSession.gameFormatId,
+                        )?.name ?? 'Unavailable'}{' '}
+                        •{' '}
+                        {workspace.levels.find(
+                          ({ id }) => id === hostedSession.skillLevelId,
+                        )?.name ?? 'Unavailable'}
+                      </span>
+                    </p>
+                    {customer && (
+                      <p>
+                        Customer preferences:{' '}
+                        <span className="font-semibold text-[var(--text-primary)]">
+                          {customer.preferredFormatId
+                            ? (workspace.formats.find(
+                                ({ id }) => id === customer.preferredFormatId,
+                              )?.name ?? 'Unavailable')
+                            : 'Not set'}{' '}
+                          •{' '}
+                          {customer.skillLevelId
+                            ? (workspace.levels.find(
+                                ({ id }) => id === customer.skillLevelId,
+                              )?.name ?? 'Unavailable')
+                            : 'Not set'}
+                        </span>
+                      </p>
+                    )}
+                  </div>
+                  {customerDifferences.length > 0 && (
+                    <div className="flex items-start gap-2 rounded-[var(--radius-sm)] border border-[var(--color-warning)]/40 bg-[var(--color-warning-soft)] px-3 py-2 text-xs text-[var(--color-warning)]">
+                      <AlertTriangle
+                        aria-hidden="true"
+                        className="mt-0.5 h-3.5 w-3.5 shrink-0"
+                      />
+                      <span>
+                        Customer preferences differ from the hosted table for{' '}
+                        {customerDifferences.join(' and ')}.
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </fieldset>
 
           {/* 4. Payment Option */}
           <div className="space-y-3 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-muted)]/40 p-3.5">
@@ -410,12 +764,13 @@ export function BookingFlowModal({
                 <Dropdown
                   fullWidth
                   value={paymentMode}
-                  onChange={(v) =>
-                    setPaymentMode(v as 'pay_now' | 'pay_later')
-                  }
+                  onChange={(v) => setPaymentMode(v as 'pay_now' | 'pay_later')}
                   options={[
                     { label: 'Pay Now (Staff Verified)', value: 'pay_now' },
-                    { label: 'Pay Later (At Check-in / Checkout)', value: 'pay_later' },
+                    {
+                      label: 'Pay Later (At Check-in / Checkout)',
+                      value: 'pay_later',
+                    },
                     {
                       label: 'Send UPI Link (Coming Soon)',
                       value: 'upi_link',
@@ -460,25 +815,88 @@ export function BookingFlowModal({
           {/* Summary & Actions */}
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-3.5 py-2.5">
             <div className="text-xs text-[var(--text-secondary)]">
-              {activeTable ? (
+              {hold ? (
+                <span className="font-semibold text-[var(--text-primary)]">
+                  {hold.tableName} • {hold.positions.length}{' '}
+                  {hold.positions.length === 1 ? 'seat' : 'seats'}
+                  {hold.amountMinorUnits !== null &&
+                    ` • ${formatPrice(hold.amountMinorUnits)}`}
+                </span>
+              ) : activeTable && !canSelectSeats ? (
+                `Only ${freeCount} ${freeCount === 1 ? 'seat is' : 'seats are'} free in this slot.`
+              ) : activeTable ? (
                 <>
                   <span className="font-semibold text-[var(--text-primary)]">
                     {activeTable.name}
                   </span>{' '}
-                  • {flow === 'private' ? 4 : seatCount} seat(s) •{' '}
+                  • {count} seat(s) •{' '}
                   <span className="font-semibold text-[var(--color-primary)]">
-                    ₹{(flow === 'private' ? 4 : seatCount) * 600}
+                    {quote.currentData
+                      ? formatPrice(quote.currentData.amountMinorUnits)
+                      : quote.isError
+                        ? 'Price unavailable'
+                        : 'Loading price…'}
                   </span>
                 </>
+              ) : hasEnded ? (
+                'This slot has ended. Choose a later slot or date.'
+              ) : requestedTableIsFull ? (
+                'All seats are currently booked or locked.'
+              ) : tableId && availableTables.length > 0 ? (
+                'The selected table is unavailable. Choose another table.'
               ) : (
                 'Select an available table to continue'
               )}
             </div>
             <div className="flex items-center gap-2">
-              <Button type="button" variant="secondary" onClick={onClose}>
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => void handleClose()}
+                disabled={busy}
+              >
                 Cancel
               </Button>
-              <Button type="button" onClick={handleSubmit}>
+              {hold ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => void releaseSeats()}
+                  disabled={busy}
+                >
+                  {isReleasing ? 'Releasing…' : 'Release Seats'}
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => void handleSubmit(true)}
+                  disabled={
+                    busy ||
+                    !canCreateBooking ||
+                    !workspace.canManageFormHold ||
+                    !canSelectSeats ||
+                    !quote.currentData ||
+                    quote.isFetching ||
+                    quote.isError
+                  }
+                >
+                  Lock Seats
+                </Button>
+              )}
+              <Button
+                type="button"
+                onClick={() => void handleSubmit()}
+                disabled={
+                  busy ||
+                  !canCreateBooking ||
+                  (!hold &&
+                    (!canSelectSeats ||
+                      !quote.currentData ||
+                      quote.isFetching ||
+                      quote.isError))
+                }
+              >
                 Confirm Booking
               </Button>
             </div>
@@ -504,13 +922,8 @@ export function BookingFlowModal({
                 onChange={(e) => setNewCustName(e.target.value)}
               />
             </FormField>
-            <FormField label="Phone Number">
-              <Input
-                type="tel"
-                placeholder="+91 98765 43210"
-                value={newCustPhone}
-                onChange={(e) => setNewCustPhone(e.target.value)}
-              />
+            <FormField label="Phone Number" required>
+              <PhoneInput value={newCustPhone} onChange={setNewCustPhone} />
             </FormField>
           </div>
 
@@ -528,7 +941,7 @@ export function BookingFlowModal({
               <Dropdown
                 fullWidth
                 value={newCustFormat}
-                onChange={(v) => setNewCustFormat(v as MahjongFormat)}
+                onChange={setNewCustFormat}
                 options={formatOptions}
               />
             </FormField>
@@ -536,7 +949,7 @@ export function BookingFlowModal({
               <Dropdown
                 fullWidth
                 value={newCustSkill}
-                onChange={(v) => setNewCustSkill(v as SkillLevel)}
+                onChange={setNewCustSkill}
                 options={levelOptions}
               />
             </FormField>
@@ -550,7 +963,11 @@ export function BookingFlowModal({
             >
               Cancel
             </Button>
-            <Button type="button" onClick={handleSaveQuickCustomer}>
+            <Button
+              type="button"
+              onClick={handleSaveQuickCustomer}
+              disabled={creating.isLoading}
+            >
               Save & Use Customer
             </Button>
           </div>

@@ -1,12 +1,12 @@
 # Frontend Development Plan (`mahjong-frontend`)
 
-> **Scope:** Frontend-only implementation using **dummy data** (`src/utils/data/<page>/<screen>/<section>.ts`), **Redux Toolkit**, **module controller hooks**, and **custom Tailwind UI components**. No live backend integration in this phase.
+> **Scope:** Frontend-only implementation using **dummy data** (`src/utils/data/<page>/<screen>/<section>.ts`), **Redux Toolkit**, **module controller hooks**, and **custom Tailwind UI components**. Sign-in, sign-out, and tenant discovery use the backend. The application screens in this phase still use fixture data.
 
 ---
 
 ## 1. Development Principles
 - **Architecture:** Follows [frontend-architecture.md](file:///Users/metamac/margaery/mahjong-frontend/docs/frontend-architecture.md) (`screens/` → `modules/` → `components/` + `utils/data/`).
-- **Dummy Data First:** Every screen and module reads from `src/utils/data/<page>/<screen>/<section>.ts` (and local Redux slices for interactive create/edit/filter/seat-hold simulation) so all flows work end-to-end without a server.
+- **Dummy Data First:** Feature screens read from `src/utils/data/<page>/<screen>/<section>.ts` (and local Redux slices for interactive create/edit/filter/seat-hold simulation) so all flows work end-to-end without a server.
 - **Permission-Ready:** All routes and sidebar items carry `permission` metadata in `src/config/navigation.ts` for future RBAC/CASL wiring.
 - **Theme & Components:** Uses global Warm Amber / Dusty Rose / Espresso tokens (`src/styles/theme.css`), custom `DataTable`, custom `BookingCalendarView` / cinema seat map, `react-hook-form`, `react-hot-toast`, and `apexcharts`.
 

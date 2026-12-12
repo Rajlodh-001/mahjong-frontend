@@ -1,62 +1,147 @@
 import { useState } from 'react';
 import toast from 'react-hot-toast';
-import { Wallet } from 'lucide-react';
+import { Edit2, Plus, Wallet } from 'lucide-react';
 import {
   Badge,
   Button,
   DataTable,
+  Dropdown,
   FormField,
+  Input,
   Modal,
   PageHeader,
+  PhoneInput,
+  isValidTenDigitPhone,
   type DataTableColumn,
 } from '@/components';
+import { bookingsApi, type Option } from '@/modules/bookings/api/bookingsApi';
+import { useTenantAccess } from '@/modules/access/hooks/useTenantAccess';
 import {
-  INITIAL_CUSTOMERS,
-  type CustomerWalletRecord,
-} from '@/utils/data/customers/list/customersData';
+  customersApi,
+  type Customer,
+} from '@/modules/customers/api/customersApi';
+import { useSubmissionKey } from '@/lib/http/submissionKey';
+
+function preferenceOptions(options: Option[], selected: string | null) {
+  const current = options.find(({ id }) => id === selected);
+  return [
+    { label: 'Not set', value: '' },
+    ...options
+      .filter(({ isActive }) => isActive !== false)
+      .map(({ id, name }) => ({ label: name, value: id })),
+    ...(selected && (!current || current.isActive === false)
+      ? [
+          {
+            label: current ? `${current.name} (inactive)` : 'Unavailable',
+            value: selected,
+          },
+        ]
+      : []),
+  ];
+}
 
 export default function CustomersScreen() {
-  const [customers, setCustomers] =
-    useState<CustomerWalletRecord[]>(INITIAL_CUSTOMERS);
-  const [editing, setEditing] = useState<CustomerWalletRecord | null>(null);
-  const [delta, setDelta] = useState('500');
-  const [actionType, setActionType] = useState<'add' | 'remove'>('add');
-  const [reason, setReason] = useState('');
+  const access = useTenantAccess();
+  const scope = { ...access.scope, storeId: access.storeId ?? '' };
+  const scopeKey = `${scope.sessionId}:${scope.organizationId}:${scope.storeId}`;
+  const [paging, setPaging] = useState({ scopeKey, page: 1 });
+  const page = paging.scopeKey === scopeKey ? paging.page : 1;
+  const [dialog, setDialog] = useState<{
+    scopeKey: string;
+    customer?: Customer;
+    preferredFormatId: string | null;
+    skillLevelId: string | null;
+  }>();
+  const [phoneInput, setPhoneInput] = useState('');
+  const open = dialog?.scopeKey === scopeKey;
+  const editing = open ? dialog.customer : undefined;
+  const [create, creating] = customersApi.useCreateCustomerMutation();
+  const [update, updating] = customersApi.useUpdateCustomerMutation();
+  const busy = creating.isLoading || updating.isLoading;
+  const key = useSubmissionKey();
+  const customers = customersApi.useCustomersQuery(
+    { ...scope, page },
+    {
+      skip:
+        !access.storeId || !access.allows('read', 'CustomerProfile', 'store'),
+    },
+  );
+  const canCreate =
+    !!access.storeId && access.allows('create', 'CustomerProfile', 'store');
+  const canUpdate =
+    !!access.storeId && access.allows('update', 'CustomerProfile', 'store');
 
-  const handleAdjust = () => {
-    if (!editing) return;
-    if (!reason.trim()) {
-      toast.error('A reason is required for wallet credit adjustments');
-      return;
-    }
-    const amount = Math.max(0, Number(delta) || 0);
-    setCustomers((prev) =>
-      prev.map((c) => {
-        if (c.id !== editing.id) return c;
-        const nextBalance =
-          actionType === 'add'
-            ? c.walletBalanceInr + amount
-            : Math.max(0, c.walletBalanceInr - amount);
-        return {
-          ...c,
-          walletBalanceInr: nextBalance,
-          lastAdjustmentReason: `${actionType === 'add' ? '+' : '-'}₹${amount}: ${reason.trim()}`,
+  const formatsQuery = bookingsApi.useAllGameOptionsQuery(
+    { ...scope, name: 'game-formats' },
+    { skip: !access.storeId || !access.allows('read', 'GameFormat', 'store') },
+  );
+  const levelsQuery = bookingsApi.useAllGameOptionsQuery(
+    { ...scope, name: 'skill-levels' },
+    { skip: !access.storeId || !access.allows('read', 'SkillLevel', 'store') },
+  );
+  const formats = formatsQuery.currentData ?? [];
+  const levels = levelsQuery.currentData ?? [];
+
+  const saveCustomer = async (form: FormData) => {
+    const displayName = String(form.get('displayName')).trim();
+    const email = String(form.get('email')).trim();
+    if (!open || !dialog || !displayName || busy) return;
+    const { preferredFormatId, skillLevelId } = dialog;
+    const preferences = {
+      ...(preferredFormatId !== (editing?.preferredFormatId ?? null)
+        ? { preferredFormatId }
+        : {}),
+      ...(skillLevelId !== (editing?.skillLevelId ?? null)
+        ? { skillLevelId }
+        : {}),
+    };
+    try {
+      if (editing && canUpdate) {
+        const data = {
+          ...(displayName !== editing.displayName ? { displayName } : {}),
+          ...((email || null) !== editing.email
+            ? { email: email || null }
+            : {}),
+          ...preferences,
         };
-      }),
-    );
-    toast.success('Wallet credits updated');
-    setReason('');
-    setEditing(null);
+        if (Object.keys(data).length > 0) {
+          await update({ scope, id: editing.id, data }).unwrap();
+        }
+      } else if (!editing && canCreate) {
+        const phone = phoneInput.trim();
+        if (!isValidTenDigitPhone(phone)) {
+          toast.error('Enter a valid country code and 10-digit phone number');
+          return;
+        }
+        const data = {
+          displayName,
+          phone,
+          ...(email ? { email } : {}),
+          ...preferences,
+        };
+        await create({ scope, data, key: key.for({ scope, data }) }).unwrap();
+        key.clear();
+        setPaging({ scopeKey, page: 1 });
+      } else {
+        return;
+      }
+      toast.success('Customer saved');
+      setDialog(undefined);
+    } catch (error) {
+      toast.error(
+        (error as { message?: string }).message ?? 'Could not save customer',
+      );
+    }
   };
 
-  const columns: DataTableColumn<CustomerWalletRecord>[] = [
+  const columns: DataTableColumn<Customer>[] = [
     {
       key: 'name',
       header: 'Customer',
-      sortValue: (c) => c.name,
+      sortValue: (c) => c.displayName,
       render: (c) => (
         <div>
-          <p className="font-medium">{c.name}</p>
+          <p className="font-medium">{c.displayName}</p>
           <p className="typo-caption">{c.phone}</p>
         </div>
       ),
@@ -65,40 +150,58 @@ export default function CustomersScreen() {
       key: 'pref',
       header: 'Format & Skill',
       render: (c) => (
-        <div className="flex gap-1.5">
-          <Badge tone="accent">{c.preferredFormat}</Badge>
-          <Badge tone="neutral">{c.skillLevel}</Badge>
+        <div className="flex flex-wrap gap-1.5">
+          <Badge tone="accent">
+            {formats.find(({ id }) => id === c.preferredFormatId)?.name ?? '—'}
+          </Badge>
+          <Badge tone="neutral">
+            {levels.find(({ id }) => id === c.skillLevelId)?.name ?? '—'}
+          </Badge>
         </div>
       ),
     },
     {
       key: 'wallet',
       header: 'Wallet Balance',
-      sortValue: (c) => c.walletBalanceInr,
-      render: (c) => (
-        <div>
-          <p className="font-semibold">₹{c.walletBalanceInr}</p>
-          <p className="typo-caption">Valid until {c.creditValidUntil}</p>
-        </div>
-      ),
+      render: () => <span className="typo-caption">—</span>,
     },
     {
       key: 'reason',
       header: 'Last Adjustment',
-      render: (c) => (
-        <span className="typo-caption">
-          {c.lastAdjustmentReason ?? 'No adjustments'}
-        </span>
-      ),
+      render: () => <span className="typo-caption">—</span>,
     },
     {
       key: 'actions',
       header: 'Actions',
       render: (c) => (
-        <Button size="sm" variant="secondary" onClick={() => setEditing(c)}>
-          <Wallet className="h-3.5 w-3.5" />
-          Adjust Credits
-        </Button>
+        <div className="flex gap-2">
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled
+            title="Wallet credits are unavailable"
+          >
+            <Wallet className="h-3.5 w-3.5" />
+            Adjust Credits
+          </Button>
+          {canUpdate && (
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() =>
+                setDialog({
+                  scopeKey,
+                  customer: c,
+                  preferredFormatId: c.preferredFormatId ?? null,
+                  skillLevelId: c.skillLevelId ?? null,
+                })
+              }
+            >
+              <Edit2 className="h-3.5 w-3.5" />
+              Edit
+            </Button>
+          )}
+        </div>
       ),
     },
   ];
@@ -108,62 +211,122 @@ export default function CustomersScreen() {
       <PageHeader
         title="Customers & Wallet Credits"
         subtitle="Manage player profiles, credit validity, and staff-audited wallet adjustments."
+        actions={
+          canCreate && (
+            <Button
+              size="sm"
+              onClick={() => {
+                setPhoneInput('');
+                setDialog({
+                  scopeKey,
+                  preferredFormatId: null,
+                  skillLevelId: null,
+                });
+              }}
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Add Customer
+            </Button>
+          )
+        }
       />
 
       <DataTable
         columns={columns}
-        data={customers}
+        data={customers.currentData?.items ?? []}
         rowKey={(c) => c.id}
+        serverPagination={
+          customers.currentData && {
+            page,
+            totalPages: customers.currentData.meta.totalPages,
+            totalItems: customers.currentData.meta.total,
+            onPageChange: (page) => setPaging({ scopeKey, page }),
+          }
+        }
         searchPlaceholder="Search customer name or phone..."
         searchFilter={(c, q) =>
-          c.name.toLowerCase().includes(q) || c.phone.includes(q)
+          c.displayName.toLowerCase().includes(q) || c.phone.includes(q)
         }
       />
 
+      {customers.isError && <p role="alert">Could not load customers.</p>}
+
       <Modal
-        open={Boolean(editing)}
-        onClose={() => setEditing(null)}
-        title={`Adjust Wallet — ${editing?.name ?? ''}`}
-        subtitle={`Current balance: ₹${editing?.walletBalanceInr ?? 0}`}
+        open={open}
+        onClose={() => setDialog(undefined)}
+        title={editing ? 'Edit Customer' : 'Add Customer'}
       >
-        <div className="space-y-4">
-          <div className="grid grid-cols-2 gap-3">
-            <FormField label="Action">
-              <select
-                value={actionType}
-                onChange={(e) =>
-                  setActionType(e.target.value as 'add' | 'remove')
-                }
-                className="h-9 w-full rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 text-sm outline-none focus:border-[var(--color-primary)]"
-              >
-                <option value="add">Add Credits</option>
-                <option value="remove">Remove Credits</option>
-              </select>
-            </FormField>
-            <FormField label="Amount (₹)">
-              <input
-                type="number"
-                value={delta}
-                onChange={(e) => setDelta(e.target.value)}
-                className="h-9 w-full rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 text-sm outline-none focus:border-[var(--color-primary)]"
-              />
-            </FormField>
-          </div>
-          <FormField label="Adjustment Reason" required>
-            <input
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              placeholder="e.g. Refund to wallet for slot cancellation"
-              className="h-9 w-full rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 text-sm outline-none focus:border-[var(--color-primary)]"
+        <form
+          key={editing?.id ?? 'new'}
+          className="space-y-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void saveCustomer(new FormData(event.currentTarget));
+          }}
+        >
+          <FormField label="Customer Name" required>
+            <Input
+              name="displayName"
+              defaultValue={editing?.displayName}
+              required
+              maxLength={120}
             />
           </FormField>
+          <FormField label="Phone" required={!editing}>
+            <PhoneInput
+              value={editing ? editing.phone : phoneInput}
+              onChange={setPhoneInput}
+              disabled={!!editing}
+            />
+          </FormField>
+          <FormField label="Email">
+            <Input
+              name="email"
+              type="email"
+              defaultValue={editing?.email ?? ''}
+            />
+          </FormField>
+          {open && dialog && (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <FormField label="Preferred Game Format">
+                <Dropdown
+                  fullWidth
+                  ariaLabel="Preferred Game Format"
+                  value={dialog.preferredFormatId ?? ''}
+                  onChange={(value) =>
+                    setDialog({ ...dialog, preferredFormatId: value || null })
+                  }
+                  options={preferenceOptions(formats, dialog.preferredFormatId)}
+                  disabled={!formatsQuery.currentData || busy}
+                />
+              </FormField>
+              <FormField label="Difficulty Level">
+                <Dropdown
+                  fullWidth
+                  ariaLabel="Difficulty Level"
+                  value={dialog.skillLevelId ?? ''}
+                  onChange={(value) =>
+                    setDialog({ ...dialog, skillLevelId: value || null })
+                  }
+                  options={preferenceOptions(levels, dialog.skillLevelId)}
+                  disabled={!levelsQuery.currentData || busy}
+                />
+              </FormField>
+            </div>
+          )}
           <div className="flex justify-end gap-2 pt-2">
-            <Button variant="secondary" onClick={() => setEditing(null)}>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => setDialog(undefined)}
+            >
               Cancel
             </Button>
-            <Button onClick={handleAdjust}>Save Adjustment</Button>
+            <Button type="submit" disabled={busy}>
+              Save Customer
+            </Button>
           </div>
-        </div>
+        </form>
       </Modal>
     </div>
   );

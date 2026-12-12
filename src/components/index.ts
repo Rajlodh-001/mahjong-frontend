@@ -31,6 +31,11 @@ export {
 } from './data-display/DataTable';
 export { EmptyState } from './data-display/EmptyState';
 export { FormField } from './forms/FormField';
+export {
+  PhoneInput,
+  isValidTenDigitPhone,
+  splitPhoneValue,
+} from './forms/PhoneInput';
 export { ErrorBoundary } from './feedback/ErrorBoundary';
 export { PageSkeleton } from './feedback/PageSkeleton';
 export { Sidebar, type SidebarUser } from './global/sidebar/Sidebar';

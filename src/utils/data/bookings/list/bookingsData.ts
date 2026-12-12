@@ -1,16 +1,30 @@
 export type MahjongFormat = 'American' | 'Singaporean' | 'Hong Kong';
 export type SkillLevel = 'Beginner' | 'Intermediate' | 'Advanced';
 export type BookingFlowType = 'private' | 'open_host' | 'open_join';
-export type PaymentStatus = 'Successful' | 'Pending' | 'Failed';
-export type BookingStatus = 'Confirmed' | 'Waitlisted' | 'Cancelled';
+export type PaymentStatus =
+  | 'Successful'
+  | 'Pending'
+  | 'Failed'
+  | 'Refund pending'
+  | 'Refunded'
+  | 'Cancelled'
+  | '—';
+export type BookingStatus =
+  | 'Confirmed'
+  | 'Waitlisted'
+  | 'Cancelled'
+  | 'Held'
+  | 'Checked in'
+  | 'Completed'
+  | 'No-show';
 
 export interface BookingRecord {
   id: string;
   ref: string;
   flow: BookingFlowType;
   hostName: string;
-  format: MahjongFormat;
-  skill: SkillLevel;
+  format: string;
+  skill: string;
   slotLabel: string;
   tableName: string;
   seatsBooked: number;

@@ -4,24 +4,29 @@ import {
   getSlotById,
   type ParlorTable,
   type SeatStatus,
+  type TimeSlot,
 } from '@/utils/data/tables/inventory/tablesInventory';
 import { PageEntrance, SlideUpItem } from '@/components/animation/PageEntrance';
 
 interface CinemaSeatMapProps {
   tables: ParlorTable[];
+  slots?: TimeSlot[];
   onSelectTable: (tableId: string) => void;
   onEditTable?: (table: ParlorTable) => void;
 }
 
 const seatStyles: Record<SeatStatus, string> = {
   free: 'border-[var(--color-success)] bg-[var(--color-success-soft)] text-[var(--color-success)]',
-  booked: 'border-[var(--color-primary)] bg-[var(--color-primary-soft)] text-[var(--color-primary)]',
+  booked:
+    'border-[var(--color-primary)] bg-[var(--color-primary-soft)] text-[var(--color-primary)]',
   held: 'border-[var(--color-warning)] bg-[var(--color-warning-soft)] text-[var(--color-warning)]',
-  blocked: 'border-[var(--border-strong)] bg-[#ffd1d3] dark:bg-[#ffd1d3]/50 text-[var(--text-muted)]',
+  blocked:
+    'border-[var(--border-strong)] bg-[var(--bg-muted)] text-[var(--text-muted)]',
 };
 
 export function CinemaSeatMap({
   tables,
+  slots,
   onSelectTable,
   onEditTable,
 }: CinemaSeatMapProps) {
@@ -30,10 +35,13 @@ export function CinemaSeatMap({
     <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
       {tables.map((table, index) => {
         const freeCount = table.seats.filter((s) => s.status === 'free').length;
-        const slot = getSlotById(table.slotId);
+        const slot =
+          slots?.find(({ id }) => id === table.slotId) ??
+          getSlotById(table.slotId);
         const isVip =
-          table.areaId === 'vip-suite' ||
-          table.name.toLowerCase().includes('vip');
+          table.isVip ??
+          (table.areaId === 'vip-suite' ||
+            table.name.toLowerCase().includes('vip'));
         return (
           <SlideUpItem key={table.id} delay={0.5 + index * 0.1}>
           <Card
@@ -44,10 +52,7 @@ export function CinemaSeatMap({
                 : 'hover:border-[var(--color-primary)]'
             }`}
           >
-            <div
-              onClick={() => onSelectTable(table.id)}
-              className="space-y-4"
-            >
+            <div onClick={() => onSelectTable(table.id)} className="space-y-4">
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <div className="flex items-center gap-2">
@@ -83,7 +88,7 @@ export function CinemaSeatMap({
                   >
                     {table.bookingType === 'maintenance'
                       ? 'Blocked'
-                      : `${freeCount}/4 Free`}
+                      : `${freeCount}/${table.seats.length} Free`}
                   </Badge>
                   {onEditTable && (
                     <Button

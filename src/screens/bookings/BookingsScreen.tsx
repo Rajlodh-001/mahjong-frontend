@@ -1,6 +1,9 @@
+import { TableBookingDetailsModal } from '@/modules/bookings/components/TableBookingDetailsModal';
+import { TableActions } from '@/modules/tables/components/TableActions';
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
-import { Copy, Plus, UserPlus } from 'lucide-react';
+import { Copy, Edit2, Plus, UserPlus } from 'lucide-react';
 import {
   Badge,
   Button,
@@ -12,45 +15,32 @@ import {
   Tabs,
   type DataTableColumn,
 } from '@/components';
-import { BookingFlowModal, useBookings } from '@/modules/bookings';
+import {
+  BookingFlowModal,
+  RecordPaymentModal,
+  useBookings,
+} from '@/modules/bookings';
 import {
   CinemaSeatMap,
   CreateAreaModal,
   CreateTableModal,
-  TableAllotmentDrawer,
   useTablesMap,
 } from '@/modules/tables';
-import type {
-  BookingRecord,
-  MahjongFormat,
-  SkillLevel,
-} from '@/utils/data/bookings/list/bookingsData';
-import { PageEntrance, SlideUpItem } from '@/components/animation/PageEntrance';
+import type { BookingRecord } from '@/utils/data/bookings/list/bookingsData';
 
 export default function BookingsScreen() {
-  const {
-    records,
-    openTables,
-    waitlist,
-    filterFormat,
-    filterSkill,
-    modalOpen,
-    openModal,
-    closeModal,
-    setFormat,
-    setSkill,
-    submitNewBooking,
-    reserveOpenSeat,
-    recordPayment,
-    joinWaitlist,
-  } = useBookings();
-
+  const navigate = useNavigate();
+  const [chosenDate, setSelectedDate] = useState<string>();
+  const [paymentTarget, setPaymentTarget] = useState<BookingRecord | null>(
+    null,
+  );
+  const workspace = useTablesMap(chosenDate);
+  const selectedDate = workspace.date;
   const {
     slots,
     areas,
     selectedSlotId,
     visibleTables,
-    selectedTable,
     createAreaOpen,
     createTableOpen,
     editingTable,
@@ -60,18 +50,11 @@ export default function BookingsScreen() {
     openEditTable,
     closeCreateTable,
     setSlot,
-    openTableDrawer,
-    closeTableDrawer,
     submitNewArea,
     submitNewTable,
     submitEditTable,
-    toggleMaintenance,
-    allotTable,
-  } = useTablesMap();
+  } = workspace;
 
-  const [selectedDate, setSelectedDate] = useState(() =>
-    new Date().toISOString().slice(0, 10),
-  );
   const [datePreset, setDatePreset] = useState<
     'today' | 'from_today' | 'next_7' | 'custom'
   >('from_today');
@@ -82,12 +65,53 @@ export default function BookingsScreen() {
     new Date().toISOString().slice(0, 10),
   );
   const [filterBySelectedSlot, setFilterBySelectedSlot] = useState(false);
-  const [activeTab, setActiveTab] = useState<'all' | 'open' | 'waitlist'>('all');
+  const [activeTab, setActiveTab] = useState<'all' | 'open' | 'waitlist'>(
+    'all',
+  );
 
-  const activeSlotObj = slots.find((s) => s.id === selectedSlotId);
-  const filteredBookingRecords = filterBySelectedSlot && activeSlotObj
-    ? records.filter((r) => r.slotLabel === activeSlotObj.label)
-    : records;
+  const end = new Date(`${workspace.date}T00:00:00Z`);
+  end.setUTCDate(end.getUTCDate() + 6);
+  const weekEnd = Number.isNaN(end.getTime())
+    ? undefined
+    : end.toISOString().slice(0, 10);
+  const {
+    records,
+    formats,
+    levels,
+    pagination,
+    openTables,
+    waitlist,
+    filterFormat,
+    filterSkill,
+    modalOpen,
+    openModal,
+    openModalForTable,
+    tableDetails,
+    closeTableDetails,
+    showBookingForm,
+    closeModal,
+    setFormat,
+    setSkill,
+    preferredBooking,
+    reserveOpenSeat,
+    recordPayment,
+    busy,
+    joinWaitlist,
+  } = useBookings({
+    fromDate:
+      datePreset === 'custom' ? rangeFromDate : workspace.date || undefined,
+    toDate:
+      datePreset === 'custom'
+        ? rangeToDate
+        : datePreset === 'today'
+          ? workspace.date || undefined
+          : datePreset === 'next_7'
+            ? weekEnd
+            : undefined,
+    slotId: filterBySelectedSlot ? selectedSlotId || undefined : undefined,
+  });
+
+  const filteredBookingRecords = records;
 
   const columns: DataTableColumn<BookingRecord>[] = [
     {
@@ -148,9 +172,10 @@ export default function BookingsScreen() {
       render: (r) => (
         <Badge
           tone={
-            r.paymentStatus === 'Successful'
+            r.paymentStatus === 'Successful' || r.paymentStatus === 'Refunded'
               ? 'success'
-              : r.paymentStatus === 'Pending'
+              : r.paymentStatus === 'Pending' ||
+                  r.paymentStatus === 'Refund pending'
                 ? 'warning'
                 : 'danger'
           }
@@ -164,21 +189,19 @@ export default function BookingsScreen() {
       header: 'Actions',
       sticky: 'right',
       render: (r) => (
-        <div className="flex items-center gap-2">
-          {r.paymentStatus === 'Pending' && (
-            <Button
-              size="sm"
-              onClick={() =>
-                recordPayment({
-                  bookingId: r.id,
-                  paymentMethod: 'UPI',
-                })
-              }
-            >
-              Record Payment
-            </Button>
-          )}
-          {r.whatsappInviteUrl ? (
+        <div
+          className="flex items-center gap-2"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => navigate(`/bookings/${r.id}`)}
+          >
+            <Edit2 className="h-3.5 w-3.5" />
+            Edit
+          </Button>
+          {r.whatsappInviteUrl && (
             <Button
               size="sm"
               variant="secondary"
@@ -190,12 +213,6 @@ export default function BookingsScreen() {
               <Copy className="h-3.5 w-3.5" />
               Invite Link
             </Button>
-          ) : (
-            r.paymentStatus !== 'Pending' && (
-              <span className="typo-caption">
-                {r.paymentMethod ? `Paid (${r.paymentMethod})` : 'Full table'}
-              </span>
-            )
           )}
         </div>
       ),
@@ -233,7 +250,8 @@ export default function BookingsScreen() {
           <div>
             <h2 className="typo-h3">Floor Tables ({visibleTables.length})</h2>
             <p className="typo-caption">
-              Click any table to view/allot seats, or use the edit icon to update table details.
+              Click any table to view/allot seats, or use the edit icon to
+              update table details.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -262,8 +280,12 @@ export default function BookingsScreen() {
         </div>
 
         <CinemaSeatMap
+          slots={slots}
           tables={visibleTables}
-          onSelectTable={openTableDrawer}
+          onSelectTable={(id) => {
+            const table = visibleTables.find((t) => t.id === id);
+            if (table) openModalForTable(table, selectedDate, selectedSlotId);
+          }}
           onEditTable={openEditTable}
         />
       </Card>
@@ -278,8 +300,16 @@ export default function BookingsScreen() {
           value={activeTab}
           onChange={(v) => setActiveTab(v as 'all' | 'open' | 'waitlist')}
           options={[
-            { id: 'all', label: 'Booked Players', badge: filteredBookingRecords.length },
-            { id: 'open', label: 'Flow C: Join Open Tables', badge: openTables.length },
+            {
+              id: 'all',
+              label: 'Booked Players',
+              badge: filteredBookingRecords.length,
+            },
+            {
+              id: 'open',
+              label: 'Join Open Tables',
+              badge: openTables.length,
+            },
             { id: 'waitlist', label: 'Waitlist', badge: waitlist.length },
           ]}
         />
@@ -335,24 +365,20 @@ export default function BookingsScreen() {
             size="sm"
             color="primary"
             value={filterFormat}
-            onChange={(v) => setFormat(v as MahjongFormat | 'All')}
+            onChange={(v) => setFormat(v)}
             options={[
               { label: 'All Formats', value: 'All' },
-              { label: 'American', value: 'American' },
-              { label: 'Singaporean', value: 'Singaporean' },
-              { label: 'Hong Kong', value: 'Hong Kong' },
+              ...formats.map(({ name }) => ({ label: name, value: name })),
             ]}
           />
           <Dropdown
             size="sm"
             color="accent"
             value={filterSkill}
-            onChange={(v) => setSkill(v as SkillLevel | 'All')}
+            onChange={(v) => setSkill(v)}
             options={[
               { label: 'All Difficulties', value: 'All' },
-              { label: 'Beginner', value: 'Beginner' },
-              { label: 'Intermediate', value: 'Intermediate' },
-              { label: 'Advanced', value: 'Advanced' },
+              ...levels.map(({ name }) => ({ label: name, value: name })),
             ]}
           />
         </div>
@@ -365,8 +391,17 @@ export default function BookingsScreen() {
           data={filteredBookingRecords}
           rowKey={(r) => r.id}
           stickyHeader
-          highlightRow={(r) => r.paymentStatus === 'Pending'}
-          pageSize={5}
+          highlightRow={(r) =>
+            r.status !== 'Cancelled' && r.paymentStatus === 'Pending'
+          }
+          rowClassName={(r) =>
+            r.status === 'Cancelled'
+              ? 'bg-[var(--color-danger-soft)]/30 opacity-75'
+              : ''
+          }
+          onRowClick={(r) => setPaymentTarget(r)}
+          pageSize={10}
+          serverPagination={pagination}
           searchPlaceholder="Search booking ref, host, or table..."
           searchKeys={['ref', 'hostName', 'tableName']}
         />
@@ -441,17 +476,33 @@ export default function BookingsScreen() {
         </div>
       )}
 
-      <BookingFlowModal
-        open={modalOpen}
-        onClose={closeModal}
-        onSubmitBooking={submitNewBooking}
-      />
+      {tableDetails && (
+        <TableBookingDetailsModal
+          selection={tableDetails}
+          slot={slots.find(({ id }) => id === tableDetails.slotId)}
+          onClose={closeTableDetails}
+          onOpenBooking={() => showBookingForm(tableDetails)}
+        />
+      )}
 
-      <TableAllotmentDrawer
-        table={selectedTable}
-        onClose={closeTableDrawer}
-        onToggleMaintenance={toggleMaintenance}
-        onAllotTable={allotTable}
+      {modalOpen && (
+        <BookingFlowModal
+          open
+          onClose={closeModal}
+          preferredTable={preferredBooking?.tableId}
+          initialDate={preferredBooking?.date ?? workspace.date}
+          initialSlot={preferredBooking?.slotId ?? workspace.selectedSlotId}
+          initialFlow={preferredBooking?.flow}
+          initialFormat={preferredBooking?.format}
+          initialSkillLevel={preferredBooking?.skillLevel}
+        />
+      )}
+
+      <RecordPaymentModal
+        booking={paymentTarget}
+        busy={busy}
+        onClose={() => setPaymentTarget(null)}
+        onConfirm={(input) => recordPayment({ ...input, skipConfirm: true })}
       />
 
       <CreateAreaModal
@@ -461,6 +512,7 @@ export default function BookingsScreen() {
       />
 
       <CreateTableModal
+        configurations={workspace.configurations}
         open={createTableOpen}
         areas={areas}
         editingTable={editingTable}
@@ -468,6 +520,7 @@ export default function BookingsScreen() {
         onCreateTable={submitNewTable}
         onUpdateTable={submitEditTable}
       />
+      <TableActions workspace={workspace} />
     </div>
   );
 }

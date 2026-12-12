@@ -64,6 +64,7 @@ interface DataTableProps<T> {
   stickyHeader?: boolean;
   maxHeightClass?: string;
   highlightRow?: (row: T) => boolean;
+  rowClassName?: (row: T) => string;
   striped?: boolean;
   dense?: boolean;
   onRowClick?: (row: T) => void;
@@ -113,6 +114,7 @@ export function DataTable<T>({
   stickyHeader = false,
   maxHeightClass = 'max-h-[540px]',
   highlightRow,
+  rowClassName,
   striped = false,
   dense = false,
   onRowClick,
@@ -343,7 +345,7 @@ export function DataTable<T>({
                       isHighlighted
                         ? 'shadow-[inset_3px_0_0_0_var(--color-primary)]'
                         : ''
-                    }`}
+                    } ${rowClassName ? rowClassName(row) : ''}`}
                   >
                     {columns.map((col) => {
                       const stickyCellCls =

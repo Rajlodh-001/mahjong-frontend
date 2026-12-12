@@ -11,7 +11,7 @@
 | **Build & Core** | Vite, React 19, TypeScript, `pnpm` | Fast dev server, ESM bundling, strict type safety, and `pnpm` package management |
 | **Routing** | `react-router-dom` | Nested route layouts and auth/tenant/CASL route guards |
 | **State Management** | `@reduxjs/toolkit`, `react-redux` | Global client state (auth session, active Org/Store, UI/filter state, derived selectors) |
-| **API & Caching** | `axios` + **RTK Query** (custom Axios `baseQuery`) | REST communication, JWT refresh & tenant header interceptors, tag-based cache invalidation |
+| **API & Caching** | `axios` + **RTK Query** (custom Axios `baseQuery`) | REST communication and automatic tenant headers. RTK Query caches scoped data, and Axios rotates expired access tokens. |
 | **UI & Styling** | Tailwind CSS, `lucide-react` | Utility-first styling for custom UI primitives (`Button`, `Drawer`, `Modal`, `Badge`) and icons |
 | **Data Tables** | Custom `DataTable` component | Server-paginated, sortable, filterable tables (bookings, customers, staff, audit logs) |
 | **Booking Calendar** | Custom `BookingCalendarView` component | Visual table/room time-slot scheduling and drag-and-drop rescheduling |
@@ -41,7 +41,7 @@ Module Store & API (src/modules/<feature>/store/* & api/*)
    │  RTK slices, memoized selectors, and RTK Query / Axios endpoint definitions
    ▼
 Core Axios Client (src/lib/http/axiosClient.ts)
-   Attaches Authorization Bearer JWT, X-Organization-Id, X-Store-Id, & handles 401 refresh
+   Attaches the access token and tenant headers to requests for the configured API
 ```
 
 ### Layer Rules
@@ -93,7 +93,7 @@ Layouts are configured in `src/app/router.tsx` as **parent route elements** wrap
 1. **`AuthLayout`**: Centered card shell for unauthenticated routes (`/login`, `/forgot-password`, `/accept-invite`).
 2. **`DashboardLayout`**: Primary management shell for `OrgOwner`, `OrgAdmin`, and `StoreManager`:
    - **Collapsible Sidebar**: Navigation links filtered by `@casl/react` (`<Can>`).
-   - **Top Bar**: **Organization Switcher** (`X-Organization-Id`), **Store Switcher** (`X-Store-Id`), **Theme Toggle** (Light/Dark/System), user profile menu.
+   - **Top Bar**: **Organization Switcher** (`X-Organization-Id`), **Store Switcher** (`X-Store-Id`), **Theme Toggle** (Light/Dark/System), sign-in/sign-out controls.
    - **Main Area**: Breadcrumbs + `<ScreenErrorBoundary>` + `<Suspense>` + `<Outlet />` (so a screen error never breaks the sidebar/topbar).
 3. **`OperationsLayout`**: Focused, full-width shell for front-desk / `Cashier` live table check-in, quick booking, and POS workflows with minimal chrome.
 4. **`StatusLayout`**: Clean fallback shell for `403 Forbidden`, `404 Not Found`, and global error recovery.
@@ -126,9 +126,7 @@ src/
 │
 ├── lib/                          # Core infrastructure & shared utilities
 │   ├── http/
-│   │   ├── axiosClient.ts        # Configured Axios instance
-│   │   ├── axiosBaseQuery.ts     # RTK Query baseQuery adapter wrapping axiosClient
-│   │   └── interceptors.ts       # JWT attach, X-Organization-Id / X-Store-Id, 401 refresh queue
+│   │   └── axiosClient.ts        # Shared Axios client, auth and tenant headers, error normalization
 │   ├── casl/
 │   │   ├── ability.ts            # Builds AppAbility from backend permissions payload
 │   │   └── AbilityContext.ts     # React context for @casl/react <Can>
@@ -209,18 +207,13 @@ src/modules/bookings/
 
 ## 6. Multi-Tenancy, Auth & RBAC Alignment with Backend
 
-1. **Multi-Tenant Headers (`Organization` → `Store`)**
-   - `tenantSlice` holds `activeOrganizationId` and `activeStoreId`.
-   - The Axios request interceptor reads `store.getState().tenant` and automatically injects:
-     - `Authorization: Bearer <accessToken>`
-     - `X-Organization-Id: <activeOrganizationId>`
-     - `X-Store-Id: <activeStoreId>` (when a store is selected)
-   - Switching Organization or Store dispatches `tenantActions.setOrganization` / `setStore` and invalidates tenant-scoped RTK Query cache tags so stale cross-tenant data is never displayed.
-2. **JWT Refresh Rotation**
-   - On `401 Unauthorized`, the Axios response interceptor queues concurrent failed requests, calls `/auth/refresh` once, updates `authSlice`, and replays the queued requests.
-3. **CASL RBAC (`@casl/ability` + `@casl/react`)**
-   - On login / org switch, the backend returns the user's effective rules/abilities.
-   - `ability.ts` builds the `AppAbility` instance, enabling `<Can I="update" a="Booking">` in UI components and `PolicyGuard` on routes—matching the backend's `PoliciesGuard`.
+1. **Tenant selection**
+   - `sessionSlice` keeps the signed-in session and the selected organization and store in memory. `TenantSwitcher` discovers accessible organizations through `GET /organizations` and stores through `GET /stores`. The switcher initially selects the first available organization and store. Changing organizations clears the previous store immediately and cancels the previous discovery request.
+   - The shared Axios interceptor reads the selection at request time. Within the configured `/api/v1` base it sends `Authorization: Bearer <accessToken>` on protected calls. It sends `X-Organization-Id` on `/organization` and `/stores` requests, and both tenant headers on `/store` requests when those selections exist. Discovery for `/organizations` and public auth calls omit tenant headers. Axios leaves unrelated URLs alone.
+   - Use `/organization/roles`, `/store/tables`, and similar relative paths in feature clients. Tenant IDs go in the headers. Keep resource IDs in URLs. Axios sends only the organization header for `GET /me/permissions?audience=customer`. Other feature clients can set `tenantScope: 'organization'` explicitly when they need that scope.
+2. **Current integration**
+   - Email/password sign-in, organization and store discovery, and sign-out use the backend. On reload, the current tab restores its token pair and tenant selection from session storage and revalidates them with the backend before rendering protected screens. Sign-out clears session storage and the API cache.
+   - Feature API clients should include the selected organization and store in cache keys once caching is added. The URL alone is shared across tenants.
 
 ---
 
@@ -256,7 +249,7 @@ Errors are handled in **three isolated tiers** so failures degrade gracefully wi
 | :--- | :--- | :--- | :--- |
 | **1. Component Level** | Single form, table, or widget | `react-hook-form` field errors, `<WidgetErrorBoundary>`, inline `<ErrorState onRetry />` | Only that field or widget shows an error + retry; the rest of the screen stays usable |
 | **2. Page / Screen Level** | Active route inside `<Outlet />` | `<ScreenErrorBoundary>` + React Router `errorElement` + RTK Query `isError` | Screen shows `<ScreenErrorState />` (Retry / Go Back) while **Sidebar & Topbar stay intact** |
-| **3. Global Level** | Entire app & network layer | `<GlobalErrorBoundary>`, Axios interceptor, Redux `rtkErrorMiddleware` + `react-hot-toast` | Handles `401` refresh, `500`/`503`/offline toasts, and unrecoverable root crashes |
+| **3. Global Level** | Entire app & network layer | `<GlobalErrorBoundary>`, Axios interceptor, Redux `rtkErrorMiddleware` + `react-hot-toast` | Displays request errors and handles unrecoverable root crashes |
 
 ### How Each Level Works
 1. **Component-Level Errors**
@@ -266,9 +259,9 @@ Errors are handled in **three isolated tiers** so failures degrade gracefully wi
    - **`<ScreenErrorBoundary>` & `errorElement`:** Placed inside `DashboardLayout` / `OperationsLayout` around `<Outlet />`. Catches unexpected JS render errors or failed lazy-loaded route chunks (`React.lazy`) and offers a **Retry** button.
    - **Screen Data Failures:** When a screen's primary query fails (`403`, `404`, `500`, `503`), the module hook exposes `error` and `refetch`, and the screen renders `<ErrorState />` (or redirects `403` to `ForbiddenScreen`).
 3. **Global Error Handling**
-   - **Axios Response Interceptor (`src/lib/http/interceptors.ts`):**
+   - **Axios error handling (`src/lib/http/axiosClient.ts`):**
      - Normalizes backend `HttpErrorFilter` payloads (`statusCode`, `message`, `requestId`) into a typed `ApiError`.
-     - Intercepts `401 Unauthorized` to run single-flight JWT refresh and replay queued requests (or log out if refresh fails).
+     - Sign-in and tenant discovery display normalized request errors. Axios coalesces concurrent protected requests that need token refresh.
    - **Redux Error Middleware (`rtkErrorMiddleware.ts`):** Catches unhandled RTK Query rejections (e.g., `500`, `503 Service Unavailable`, network timeout) and triggers `react-hot-toast` (`toast.error(message)`) unless the caller handles it inline.
    - **`<GlobalErrorBoundary>` (`src/app/providers.tsx`):** Wraps the entire app above `<RouterProvider>` as a final safety net, rendering a `StatusLayout` recovery page with a full reload action.
 

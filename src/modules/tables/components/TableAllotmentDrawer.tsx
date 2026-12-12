@@ -1,13 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import toast from 'react-hot-toast';
 import { Badge, Button, Drawer, FormField } from '@/components';
-import {
-  getSlotById,
-  type ParlorTable,
-} from '@/utils/data/tables/inventory/tablesInventory';
+import { type ParlorTable } from '@/utils/data/tables/inventory/tablesInventory';
 
 interface TableAllotmentDrawerProps {
   table: ParlorTable | null;
+  activeSlot?: { label: string; start: string; end: string };
   onClose: () => void;
   onToggleMaintenance: (tableId: string, reason?: string) => void;
   onAllotTable: (payload: {
@@ -21,44 +19,51 @@ interface TableAllotmentDrawerProps {
   }) => void;
 }
 
-export function TableAllotmentDrawer({
+export function TableAllotmentDrawer(props: TableAllotmentDrawerProps) {
+  const { table } = props;
+  if (!table) return null;
+  return (
+    <TableAllotmentContent
+      key={`${table.id}:${table.slotId}`}
+      {...props}
+      table={table}
+    />
+  );
+}
+
+function TableAllotmentContent({
   table,
+  activeSlot,
   onClose,
   onToggleMaintenance,
   onAllotTable,
-}: TableAllotmentDrawerProps) {
+}: TableAllotmentDrawerProps & { table: ParlorTable }) {
+  const isVip =
+    table.isVip ??
+    (table.areaId === 'vip-suite' || table.name.toLowerCase().includes('vip'));
   const [reason, setReason] = useState('Turnaround & tile sanitization');
-  const [bookingRef, setBookingRef] = useState('BK-1050');
+  const [bookingRef, setBookingRef] = useState(table.bookingRef ?? '');
   const [playerName, setPlayerName] = useState('Walk-in Player');
-  const [mode, setMode] = useState<'private' | 'open'>('open');
-  const [selectedSeats, setSelectedSeats] = useState<Array<1 | 2 | 3 | 4>>([]);
-  const [format, setFormat] = useState<ParlorTable['format']>('Hong Kong');
-  const [skillLevel, setSkillLevel] =
-    useState<NonNullable<ParlorTable['skillLevel']>>('Intermediate');
-
-  const isVip = Boolean(
-    table &&
-      (table.areaId === 'vip-suite' ||
-        table.name.toLowerCase().includes('vip')),
+  const [mode, setMode] = useState<'private' | 'open'>(() =>
+    table.bookingType === 'open' ? 'open' : 'private',
   );
-
-  useEffect(() => {
-    if (!table) return;
-    const free = table.seats
-      .filter((s) => s.status === 'free')
-      .map((s) => s.seatNumber);
-    const vipTable =
-      table.areaId === 'vip-suite' || table.name.toLowerCase().includes('vip');
-    setMode(vipTable ? 'private' : table.bookingType === 'open' ? 'open' : 'private');
-    setSelectedSeats(vipTable ? [1, 2, 3, 4] : free.length > 0 ? [free[0]] : []);
-    setFormat(table.format);
-    setSkillLevel(table.skillLevel ?? 'Intermediate');
-  }, [table]);
+  const [selectedSeats, setSelectedSeats] = useState<Array<1 | 2 | 3 | 4>>(
+    () => {
+      const firstFree = table.seats.find((seat) => seat.status === 'free');
+      return firstFree ? [firstFree.seatNumber] : [];
+    },
+  );
+  const [format, setFormat] = useState(
+    table.format === '—' ? 'Hong Kong' : table.format,
+  );
+  const [skillLevel, setSkillLevel] = useState(
+    table.skillLevel ?? 'Intermediate',
+  );
 
   const isMaintenance = table?.bookingType === 'maintenance';
   const isPrivate = table?.bookingType === 'private';
   const freeSeats = table?.seats.filter((s) => s.status === 'free') ?? [];
-  const allFree = freeSeats.length === 4;
+  const allFree = freeSeats.length === table.seats.length;
   const isFull = freeSeats.length === 0;
 
   const toggleSeatSelection = (seatNum: 1 | 2 | 3 | 4) => {
@@ -72,7 +77,10 @@ export function TableAllotmentDrawer({
   const handleConfirmAllotment = () => {
     if (!table) return;
     const effectiveMode = isVip ? 'private' : allFree ? mode : 'open';
-    if (effectiveMode === 'open' && selectedSeats.length === 0) {
+    const availableSelection = selectedSeats.filter((number) =>
+      freeSeats.some((seat) => seat.seatNumber === number),
+    );
+    if (effectiveMode === 'open' && availableSelection.length === 0) {
       toast.error('Select at least 1 free seat position');
       return;
     }
@@ -82,18 +90,18 @@ export function TableAllotmentDrawer({
     }
     onAllotTable({
       tableId: table.id,
-      bookingRef: bookingRef.trim() || `BK-${Date.now().toString().slice(-4)}`,
+      bookingRef: bookingRef.trim(),
       playerName: playerName.trim(),
       mode: effectiveMode,
       seatNumbers:
-        effectiveMode === 'private' ? [1, 2, 3, 4] : selectedSeats,
+        effectiveMode === 'private'
+          ? freeSeats.map((seat) => seat.seatNumber)
+          : availableSelection,
       format: allFree ? format : table.format,
       skillLevel: allFree ? skillLevel : (table.skillLevel ?? 'Intermediate'),
     });
     onClose();
   };
-
-  const activeSlot = table ? getSlotById(table.slotId) : undefined;
 
   return (
     <Drawer
@@ -147,11 +155,13 @@ export function TableAllotmentDrawer({
           {!isMaintenance && isFull && (
             <div className="rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-muted)] p-3.5">
               <p className="typo-label">
-                {isPrivate ? 'Private Table — All 4 Seats Blocked' : 'Table Full'}
+                {isPrivate
+                  ? 'Private Table — All 4 Seats Blocked'
+                  : 'Table Full'}
               </p>
               <p className="typo-caption mt-1">
-                All seats are occupied for this slot. New players cannot join this
-                table.
+                All seats are occupied for this slot. New players cannot join
+                this table.
               </p>
             </div>
           )}
@@ -269,7 +279,13 @@ export function TableAllotmentDrawer({
                           <span>
                             {seat.wind} (#{seat.seatNumber})
                           </span>
-                          <span>{isFree ? (picked ? 'Selected' : 'Free') : seat.status}</span>
+                          <span>
+                            {isFree
+                              ? picked
+                                ? 'Selected'
+                                : 'Free'
+                              : seat.status}
+                          </span>
                         </button>
                       );
                     })}

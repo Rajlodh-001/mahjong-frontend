@@ -65,12 +65,6 @@ export const SIDEBAR_NAVIGATION: NavSection[] = [
             to: '/bookings',
             permission: { action: 'read', subject: 'Booking' },
           },
-          {
-            id: 'reports',
-            label: 'Reports',
-            to: '/reports',
-            permission: { action: 'read', subject: 'Report' },
-          },
         ],
       },
       {
@@ -213,6 +207,22 @@ export const SIDEBAR_NAVIGATION: NavSection[] = [
         to: '/settings',
         icon: Settings,
         permission: { action: 'manage', subject: 'Store' },
+      },
+    ],
+  },
+];
+
+export const SUPER_ADMIN_NAVIGATION: NavSection[] = [
+  {
+    id: 'platform',
+    title: 'Platform Admin',
+    items: [
+      {
+        id: 'super-admin-orgs',
+        label: 'Organizations',
+        to: '/super-admin/organizations',
+        icon: ShieldCheck,
+        permission: { action: 'create', subject: 'Organization' },
       },
     ],
   },
