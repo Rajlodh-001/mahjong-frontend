@@ -17,24 +17,10 @@ const containerVariants: Variants = {
   },
 };
 
-const itemVariants: Variants = {
-  hidden: {
-    opacity: 0,
-    y: 24,
-  },
-  visible: {
-    opacity: 1,
-    y: 0,
-    transition: {
-      duration: 0.55,
-      ease: [0.22, 1, 0.36, 1],
-    },
-  },
-};
-
 interface PageEntranceProps {
   children: ReactNode;
   className?: string;
+  replayOnRouteChange?: boolean;
 }
 
 export function PageEntrance({

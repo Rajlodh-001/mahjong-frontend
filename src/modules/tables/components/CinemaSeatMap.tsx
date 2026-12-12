@@ -21,7 +21,7 @@ const seatStyles: Record<SeatStatus, string> = {
     'border-[var(--color-primary)] bg-[var(--color-primary-soft)] text-[var(--color-primary)]',
   held: 'border-[var(--color-warning)] bg-[var(--color-warning-soft)] text-[var(--color-warning)]',
   blocked:
-    'border-[var(--border-strong)] bg-[var(--bg-muted)] text-[var(--text-muted)]',
+    'border-[var(--border-strong)] bg-[#ffd1d3] dark:bg-[#ffd1d3]/50 text-[var(--text-muted)]',
 };
 
 export function CinemaSeatMap({

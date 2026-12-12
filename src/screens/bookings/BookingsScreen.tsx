@@ -27,6 +27,7 @@ import {
   useTablesMap,
 } from '@/modules/tables';
 import type { BookingRecord } from '@/utils/data/bookings/list/bookingsData';
+import { PageEntrance, SlideUpItem } from '@/components/animation/PageEntrance';
 
 export default function BookingsScreen() {
   const navigate = useNavigate();

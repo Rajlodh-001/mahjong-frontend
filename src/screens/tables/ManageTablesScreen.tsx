@@ -14,6 +14,7 @@ import {
   useTablesMap,
 } from '@/modules/tables';
 import { type ParlorTable } from '@/utils/data/tables/inventory/tablesInventory';
+import { PageEntrance, SlideUpItem } from '@/components/animation/PageEntrance';
 
 export default function ManageTablesScreen() {
   const workspace = useTablesMap();

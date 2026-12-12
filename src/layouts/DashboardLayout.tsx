@@ -103,7 +103,7 @@ export function DashboardLayout() {
       {/* Main Column */}
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Top Navbar */}
-        <header className="flex h-[var(--topbar-height)] items-center justify-between rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-5 shadow-[var(--shadow-sm)]">
+        <header className="glass-card card-gradient-one flex h-[var(--topbar-height)] items-center justify-between rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-5 shadow-[var(--shadow-sm)]">
           {isSuperAdmin ? (
             <div className="flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]">
               <ShieldCheck className="h-4 w-4 text-[var(--icon-accent)]" />
@@ -120,8 +120,6 @@ export function DashboardLayout() {
             </Button>
           </div>
         </header>
-        </SlideUpItem>
-        </PageEntrance>
 
         {/* Single-Page Outlet with Screen-Level Error & Lazy Suspense */}
         <main className="mx-auto w-full max-w-[var(--content-max-width)] flex-1 py-6 px-2">

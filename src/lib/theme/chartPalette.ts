@@ -10,7 +10,7 @@ export function getChartPalette(resolvedTheme: 'light' | 'dark') {
       // ? ['#e58025', '#c982b1', '#7fba7a', '#edb66e', '#de612e']
       ? ['#029934', '#d6c09e', '#7fba7a', '#edb66e', '#de612e']
       // : ['#4b0618', '#d6c09e', '#2c1b12', '#bb8a52'],
-      : ['#029934', '#d6c09e', '#2c1b12', '#bb8a52'],
+      : ['#029934', '#4287f5', '#2c1b12', '#bb8a52'],
     gridColor: isDark
       ? 'rgba(255, 255, 255, 0.08)'
       : 'rgba(44, 27, 18, 0.12)',

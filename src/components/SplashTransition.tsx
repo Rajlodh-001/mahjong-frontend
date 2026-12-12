@@ -87,9 +87,8 @@ export function SplashTransition({
       const targetElement = logoTargetRef.current;
 
       if (!targetElement) {
-        console.error(
-          "SplashTransition: Sidebar logo target was not found."
-        );
+        setPhase("complete");
+        setShowBackdrop(false);
         return;
       }
 

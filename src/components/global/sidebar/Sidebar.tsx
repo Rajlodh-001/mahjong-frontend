@@ -69,6 +69,7 @@ export function Sidebar({
   quickActionLabel = 'New Booking',
 }: SidebarProps) {
   const { pathname } = useLocation();
+  const { logoTargetRef, phase } = useSplashLogoTransition();
   const sections = filterNavigationByPermission(navigation, canAccess);
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({
     dashboard: true,
@@ -105,7 +106,7 @@ export function Sidebar({
   > */}
   {/* Previous logo header retained: h-16 with px-4 and centered logo when collapsed. */}
   <div
-  className={`glass-card rounded-full mb-2 card-gradient sidebar-brand-header flex h-12 shrink-0 items-center gap-2.5 px-2.5 ${
+  className={`glass-card rounded-full mb-2 card-gradient-one sidebar-brand-header flex h-12 shrink-0 items-center gap-2.5 px-2.5 ${
     collapsed ? 'justify-center px-0' : ''
   }`}
 >
@@ -165,7 +166,7 @@ export function Sidebar({
     // borderColor: 'var(--sidebar-border)',
     // boxShadow: 'var(--shadow-sidebar)',
   }}
-  className="glass-card card-gradient relative flex min-h-0 flex-1 flex-col overflow-visible border-[0.5px] px-4 py-5 backdrop-blur-2xl select-none"
+  className="glass-card card-gradient-one relative flex min-h-0 flex-1 flex-col overflow-visible border-[0.5px] px-4 py-5 backdrop-blur-2xl select-none"
 >
       {/* Previous floating collapse control retained as the header control above:
       <button

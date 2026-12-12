@@ -1,5 +1,4 @@
 import type { ReactNode } from 'react';
-import { PageEntrance, SlideUpItem } from '../animation/PageEntrance';
 
 interface CardProps {
   children: ReactNode;
