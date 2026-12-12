@@ -281,7 +281,11 @@ export function useTablesMap(
     action: activeAction,
     closeAction: () => setAction(undefined),
     openBooking,
+    canReadBooking: access.allows('read', 'Booking', 'store'),
     canCreateBooking: access.allows('create', 'Booking', 'store'),
+    canManageFormHold:
+      access.allows('update', 'Booking', 'store') &&
+      access.allows('cancel', 'Booking', 'store'),
     canReadBlocks: access.allows('read', 'TableBlock', 'store'),
     canCreateBlock: access.allows('create', 'TableBlock', 'store'),
     canRemoveBlock: access.allows('update', 'TableBlock', 'store'),

@@ -8,7 +8,10 @@ import type {
   BookingRecord,
   WaitlistEntry,
 } from '@/utils/data/bookings/list/bookingsData';
-import type { ParlorTable } from '@/utils/data/tables/inventory/tablesInventory';
+import {
+  shouldShowTableBookings,
+  type ParlorTable,
+} from '@/utils/data/tables/inventory/tablesInventory';
 import type { TableBookingSelection } from '../components/TableBookingDetailsModal';
 import { bookingsApi, type Booking } from '../api/bookingsApi';
 import {
@@ -125,6 +128,23 @@ export function useBookings(
         (filterSkill === 'All' || row.skill === filterSkill),
     );
 
+  const showBookingForm = ({ table, date, slotId }: TableBookingSelection) => {
+    setTableDetails(undefined);
+    setPreferredBooking({
+      tableId: table.id,
+      date,
+      slotId,
+      flow:
+        table.bookingType === 'open'
+          ? 'open_join'
+          : table.isVip
+            ? 'private'
+            : 'open_host',
+      format: table.format,
+      skillLevel: table.skillLevel,
+    });
+    dispatch(openBookingModal());
+  };
   return {
     pagination: meta
       ? {
@@ -169,25 +189,13 @@ export function useBookings(
         toast.error(`${table.name} is currently under maintenance`);
         return;
       }
-      if (table.seats.length && table.seats.every((s) => s.status !== 'free')) {
+      if (shouldShowTableBookings(table)) {
         setTableDetails({ table, date, slotId });
         return;
       }
-      setPreferredBooking({
-        tableId: table.id,
-        date,
-        slotId: slotId ?? table.slotId,
-        flow:
-          table.bookingType === 'open'
-            ? 'open_join'
-            : table.isVip
-              ? 'private'
-              : 'open_host',
-        format: table.format,
-        skillLevel: table.skillLevel,
-      });
-      dispatch(openBookingModal());
+      showBookingForm({ table, date, slotId });
     },
+    showBookingForm,
     closeModal: () => {
       setPreferredBooking(undefined);
       dispatch(closeBookingModal());

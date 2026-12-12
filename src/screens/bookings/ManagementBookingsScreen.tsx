@@ -1,3 +1,4 @@
+import { shouldShowTableBookings } from '@/utils/data/tables/inventory/tablesInventory';
 import { TableBookingDetailsModal } from '@/modules/bookings/components/TableBookingDetailsModal';
 import { TableActions } from '@/modules/tables/components/TableActions';
 import { useState } from 'react';
@@ -43,6 +44,7 @@ export default function ManagementBookingsScreen() {
     openModalForTable,
     tableDetails,
     closeTableDetails,
+    showBookingForm,
     closeModal,
     setFormat,
     setSkill,
@@ -650,21 +652,24 @@ export default function ManagementBookingsScreen() {
                   (s) => s.status === 'free',
                 ).length;
                 const isMaint = t.bookingType === 'maintenance';
+                const showsDetails = shouldShowTableBookings(t);
                 return (
                   <Button
                     size="sm"
                     variant={
-                      freeCount > 0 && !isMaint ? 'primary' : 'secondary'
+                      freeCount > 0 && !isMaint && !showsDetails
+                        ? 'primary'
+                        : 'secondary'
                     }
                     onClick={() => openModalForTable(t, selectedDate, t.slotId)}
                   >
                     {isMaint
                       ? 'Manage'
-                      : freeCount === 4
-                        ? 'Book'
-                        : freeCount > 0
-                          ? 'Join'
-                          : 'View'}
+                      : showsDetails
+                        ? 'View'
+                        : freeCount === t.seats.length
+                          ? 'Book'
+                          : 'Join'}
                   </Button>
                 );
               },
@@ -788,6 +793,7 @@ export default function ManagementBookingsScreen() {
           selection={tableDetails}
           slot={slots.find(({ id }) => id === tableDetails.slotId)}
           onClose={closeTableDetails}
+          onOpenBooking={() => showBookingForm(tableDetails)}
         />
       )}
 

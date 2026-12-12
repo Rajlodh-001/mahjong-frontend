@@ -9,7 +9,12 @@ export interface TableAvailability {
   name: string;
   status: string;
   isShareable: boolean;
-  seats: { position: Wind; status: 'free' | 'booked' | 'held' | 'blocked' }[];
+  seats: {
+    position: Wind;
+    status: 'free' | 'booked' | 'held' | 'blocked';
+    playerName: string | null;
+    playerSkillLevelName: string | null;
+  }[];
   session: {
     bookingId: string | null;
     bookingMode: 'private' | 'open';
@@ -21,6 +26,8 @@ export interface TableSlotBooking {
   bookingId: string;
   ref: string | null;
   playerName: string;
+  skillLevelId: string | null;
+  skillLevelName: string | null;
   seatCount: number;
   seatPositions: Wind[];
   status: 'held' | 'confirmed' | 'checked-in';
@@ -42,6 +49,8 @@ export interface Booking {
   customerName: string;
   customerPhone: string | null;
   startsAt: string;
+  holdExpiresAt?: string | null;
+  formHoldToken?: string;
   seatPositions: Wind[];
   status:
     'held' | 'confirmed' | 'checked-in' | 'completed' | 'cancelled' | 'no-show';
@@ -108,6 +117,28 @@ export const bookingsApi = baseApi.injectEndpoints({
         headers: storeHeaders(scope),
         params: { limit: 100 },
       }),
+      providesTags: (_, __, scope) => [
+        { type: 'Tables', id: scope.organizationId },
+      ],
+    }),
+    allGameOptions: build.query<
+      Option[],
+      StoreScope & { name: 'game-formats' | 'skill-levels' }
+    >({
+      async queryFn({ name, ...scope }, _api, _extra, request) {
+        const options: Option[] = [];
+        for (let page = 1; ; page++) {
+          const result = await request({
+            url: `/store/${name}`,
+            headers: storeHeaders(scope),
+            params: { page, limit: 100 },
+          });
+          if (result.error) return { error: result.error };
+          const data = result.data as Page<Option>;
+          options.push(...data.items);
+          if (page >= data.meta.totalPages) return { data: options };
+        }
+      },
       providesTags: (_, __, scope) => [
         { type: 'Tables', id: scope.organizationId },
       ],
@@ -229,6 +260,24 @@ export const bookingsApi = baseApi.injectEndpoints({
       providesTags: (_, __, scope) => [
         { type: 'Tables', id: scope.organizationId },
       ],
+    }),
+    manageFormHold: build.mutation<
+      { holdExpiresAt: string } | null,
+      {
+        scope: StoreScope;
+        id: string;
+        token: string;
+        operation: 'renew' | 'release';
+      }
+    >({
+      query: ({ scope, id, token, operation }) => ({
+        url: `/store/bookings/${id}/${operation}-hold`,
+        method: 'POST',
+        data: { token },
+        headers: { ...storeHeaders(scope), 'Idempotency-Key': id },
+      }),
+      invalidatesTags: (_, error, { scope, operation }) =>
+        !error && operation === 'release' ? bookingTags(scope) : [],
     }),
     changeBooking: build.mutation<
       Booking,

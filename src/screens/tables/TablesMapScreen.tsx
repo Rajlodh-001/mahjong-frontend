@@ -8,14 +8,14 @@ import toast from 'react-hot-toast';
 import { Badge, DateTimeButton, PageHeader, Tabs } from '@/components';
 import { BookingFlowModal } from '@/modules/bookings';
 import { CinemaSeatMap, useTablesMap } from '@/modules/tables';
-import type {
-  ParlorTable,
-  PlayingAreaId,
+import {
+  shouldShowTableBookings,
+  type PlayingAreaId,
 } from '@/utils/data/tables/inventory/tablesInventory';
 
 export default function TablesMapScreen() {
   const [chosenDate, setSelectedDate] = useState<string>();
-  const [bookingTable, setBookingTable] = useState<ParlorTable | null>(null);
+  const [bookingTable, setBookingTable] = useState<TableBookingSelection>();
   const [tableDetails, setTableDetails] = useState<TableBookingSelection>();
   const workspace = useTablesMap(chosenDate);
   const selectedDate = workspace.date;
@@ -91,10 +91,7 @@ export default function TablesMapScreen() {
             toast.error(`${table.name} is currently under maintenance`);
             return;
           }
-          if (
-            table.seats.length &&
-            table.seats.every((s) => s.status !== 'free')
-          ) {
+          if (shouldShowTableBookings(table)) {
             setTableDetails({
               table,
               date: selectedDate,
@@ -102,7 +99,7 @@ export default function TablesMapScreen() {
             });
             return;
           }
-          setBookingTable(table);
+          setBookingTable({ table, date: selectedDate, slotId: table.slotId });
         }}
       />
 
@@ -111,25 +108,29 @@ export default function TablesMapScreen() {
           selection={tableDetails}
           slot={slots.find(({ id }) => id === tableDetails.slotId)}
           onClose={() => setTableDetails(undefined)}
+          onOpenBooking={() => {
+            setBookingTable(tableDetails);
+            setTableDetails(undefined);
+          }}
         />
       )}
 
       {bookingTable && (
         <BookingFlowModal
           open
-          onClose={() => setBookingTable(null)}
-          preferredTable={bookingTable.id}
-          initialDate={selectedDate}
-          initialSlot={selectedSlotId}
+          onClose={() => setBookingTable(undefined)}
+          preferredTable={bookingTable.table.id}
+          initialDate={bookingTable.date}
+          initialSlot={bookingTable.slotId}
           initialFlow={
-            bookingTable.bookingType === 'open'
+            bookingTable.table.bookingType === 'open'
               ? 'open_join'
-              : bookingTable.isVip
+              : bookingTable.table.isVip
                 ? 'private'
                 : 'open_host'
           }
-          initialFormat={bookingTable.format}
-          initialSkillLevel={bookingTable.skillLevel}
+          initialFormat={bookingTable.table.format}
+          initialSkillLevel={bookingTable.table.skillLevel}
         />
       )}
       <TableActions workspace={workspace} />

@@ -39,6 +39,14 @@ export interface ParlorTable {
   seats: TableSeat[];
 }
 
+export function shouldShowTableBookings(table: ParlorTable) {
+  return (
+    table.seats.some(({ status }) => status === 'held') ||
+    (table.seats.length > 0 &&
+      table.seats.every(({ status }) => status !== 'free'))
+  );
+}
+
 export const PREDEFINED_SLOTS: TimeSlot[] = [
   { id: 'slot-1', label: 'Morning (09:00 – 12:00)', start: '09:00', end: '12:00' },
   { id: 'slot-2', label: 'Afternoon (12:30 – 15:30)', start: '12:30', end: '15:30' },

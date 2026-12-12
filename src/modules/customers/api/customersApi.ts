@@ -6,6 +6,8 @@ export interface Customer {
   displayName: string;
   phone: string;
   email: string | null;
+  preferredFormatId: string | null;
+  skillLevelId: string | null;
 }
 export const customersApi = baseApi.injectEndpoints({
   endpoints: (build) => ({
@@ -26,7 +28,13 @@ export const customersApi = baseApi.injectEndpoints({
       Customer,
       {
         scope: StoreScope;
-        data: { displayName: string; phone: string; email?: string };
+        data: {
+          displayName: string;
+          phone: string;
+          email?: string;
+          preferredFormatId?: string | null;
+          skillLevelId?: string | null;
+        };
         key: string;
       }
     >({
@@ -44,7 +52,12 @@ export const customersApi = baseApi.injectEndpoints({
       {
         scope: StoreScope;
         id: string;
-        data: { displayName: string; email?: string | null };
+        data: Partial<
+          Pick<
+            Customer,
+            "displayName" | "email" | "preferredFormatId" | "skillLevelId"
+          >
+        >;
       }
     >({
       query: ({ scope, id, data }) => ({

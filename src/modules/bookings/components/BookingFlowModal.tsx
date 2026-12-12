@@ -3,9 +3,15 @@ import toast from 'react-hot-toast';
 import { AlertTriangle, UserPlus } from 'lucide-react';
 import { formatPrice } from '@/lib/formatPrice';
 import { useSubmissionKey } from '@/lib/http/submissionKey';
-import { customersApi } from '@/modules/customers/api/customersApi';
+import {
+  customersApi,
+  type Customer,
+} from '@/modules/customers/api/customersApi';
 import { useTablesMap } from '@/modules/tables/hooks/useTablesMap';
 import { bookingsApi } from '../api/bookingsApi';
+import { SeatHoldMessage } from './SeatHoldMessage';
+import { useBookingFormHold } from '../hooks/useBookingFormHold';
+import type { ApiError } from '@/lib/http/axiosClient';
 import {
   Button,
   DateTimeButton,
@@ -50,18 +56,25 @@ export function BookingFlowModal({
   const [slotId, setSlotId] = useState(initialSlot ?? '');
   const [flow, setFlow] = useState<BookingFlowType>(initialFlow ?? 'open_join');
   const [tableId, setTableId] = useState(preferredTable ?? '');
-  const [seatCount, setSeatCount] = useState(initialSeats?.length || 1);
+  const [seatCount, setSeatCount] = useState<string>(
+    String(initialSeats?.length || 1),
+  );
   const [format, setFormat] = useState('');
   const [skill, setSkill] = useState('');
   const [phone, setPhone] = useState('');
   const [playerName, setPlayerName] = useState(initialPlayerName ?? '');
-  const [customerId, setCustomerId] = useState('');
+  const [customer, setCustomer] = useState<Customer | null>(null);
+  const customerId = customer?.id ?? '';
   const workspace = useTablesMap(date || undefined, slotId, open);
   const { scope, ready, slots, visibleTables, availability, hasEnded } =
     workspace;
   const [lookup, lookingUp] = customersApi.useLazyCustomersQuery();
   const [createCustomer, creating] = customersApi.useCreateCustomerMutation();
   const [submitBooking, saving] = bookingsApi.useChangeBookingMutation();
+  const { hold, start, clear, releaseSeats, isReleasing } = useBookingFormHold(
+    saving.isLoading,
+  );
+  const busy = saving.isLoading || isReleasing;
   const customerKey = useSubmissionKey();
   const bookingKey = useSubmissionKey();
   const [paymentMode, setPaymentMode] = useState<'pay_now' | 'pay_later'>(
@@ -114,10 +127,17 @@ export function BookingFlowModal({
   const freeSeats =
     liveTable?.seats.filter((seat) => seat.status === 'free') ?? [];
   const freeCount = freeSeats.length;
-  const count =
-    flow === 'private'
+  const parsedSeats = seatCount === '' ? 1 : Number(seatCount);
+  const count = !activeTable
+    ? 0
+    : flow === 'private'
       ? freeCount
-      : Math.min(Math.max(1, seatCount), freeCount);
+      : Math.max(1, parsedSeats || 1);
+  const canSelectSeats = !!activeTable && count > 0 && count <= freeCount;
+  const requestedTable = visibleTables.find(({ id }) => id === tableId);
+  const requestedTableIsFull =
+    !!requestedTable?.seats.length &&
+    requestedTable.seats.every(({ status }) => status !== 'free');
   const bookingMode =
     flow === 'open_join' ? 'join' : flow === 'open_host' ? 'host' : 'private';
   const activeFormat =
@@ -132,19 +152,32 @@ export function BookingFlowModal({
       ? liveTable?.session?.skillLevelId
       : levelOptions.find(({ label }) => label === initialSkillLevel)?.value ||
         levelOptions[0]?.value);
-  const hasJoinMismatch =
-    !isFirstBooking &&
-    !!liveTable?.session &&
-    ((!!activeFormat && activeFormat !== liveTable.session.gameFormatId) ||
-      (!!activeLevel && activeLevel !== liveTable.session.skillLevelId));
+  const hostedSession = isFirstBooking
+    ? null
+    : (liveTable ?? availability.find(({ id }) => id === requestedTable?.id))
+        ?.session;
+  const customerDifferences = [];
+  if (
+    hostedSession &&
+    customer?.preferredFormatId &&
+    customer.preferredFormatId !== hostedSession.gameFormatId
+  ) {
+    customerDifferences.push('game format');
+  }
+  if (
+    hostedSession &&
+    customer?.skillLevelId &&
+    customer.skillLevelId !== hostedSession.skillLevelId
+  ) {
+    customerDifferences.push('difficulty');
+  }
   const todayStr = new Intl.DateTimeFormat('en-CA').format(new Date());
   const isToday = !workspace.date || workspace.date === todayStr;
   const currentSlotId =
     slots.find((slot) => !workspace.hasSlotEnded(slot, new Date()))?.id ??
     slots[0]?.id;
   const isAdvanceBooking =
-    !isToday ||
-    (!!currentSlotId && workspace.selectedSlotId !== currentSlotId);
+    !isToday || (!!currentSlotId && workspace.selectedSlotId !== currentSlotId);
   const canCreateBooking = workspace.canCreateBooking;
   const quote = bookingsApi.useQuoteQuery(
     {
@@ -155,7 +188,31 @@ export function BookingFlowModal({
       bookingMode,
       seatCount: flow === 'private' ? undefined : count,
     },
-    { skip: !open || !ready || !activeTable || !count },
+    { skip: !open || !ready || !!hold || !canSelectSeats },
+  );
+
+  const displayedTableId = activeTable?.id ?? requestedTable?.id ?? '';
+  const tableBookings = bookingsApi.useTableSlotBookingsQuery(
+    {
+      ...scope,
+      date: workspace.date,
+      slotId: workspace.selectedSlotId,
+      tableId: displayedTableId,
+    },
+    {
+      skip:
+        !open ||
+        !ready ||
+        !workspace.canReadBooking ||
+        !displayedTableId ||
+        !workspace.date ||
+        !workspace.selectedSlotId,
+      pollingInterval: 10_000,
+      refetchOnMountOrArgChange: true,
+    },
+  );
+  const otherHolds = (tableBookings.currentData?.bookings ?? []).filter(
+    (booking) => booking.status === 'held' && booking.bookingId !== hold?.id,
   );
 
   const openQuickCustomerPopup = (prefillPhone = phone) => {
@@ -202,7 +259,7 @@ export function BookingFlowModal({
         openQuickCustomerPopup(entered);
         return;
       }
-      setCustomerId(found.id);
+      setCustomer(found);
       setPlayerName(found.displayName);
       setPhone(found.phone);
       toast.success('Customer matched');
@@ -220,14 +277,20 @@ export function BookingFlowModal({
       toast.error('Customer name and 10-digit phone number are required');
       return;
     }
-    const data = { displayName, phone, ...(email ? { email } : {}) };
+    const data = {
+      displayName,
+      phone,
+      ...(email ? { email } : {}),
+      ...(newCustFormat ? { preferredFormatId: newCustFormat } : {}),
+      ...(newCustSkill ? { skillLevelId: newCustSkill } : {}),
+    };
     try {
       const created = await createCustomer({
         scope,
         data,
         key: customerKey.for(data),
       }).unwrap();
-      setCustomerId(created.id);
+      setCustomer(created);
       setPlayerName(created.displayName);
       setPhone(created.phone);
       if (isFirstBooking) {
@@ -242,7 +305,45 @@ export function BookingFlowModal({
     }
   };
 
-  const handleSubmit = async () => {
+  const handleClose = async () => {
+    if (busy) return;
+    if (hold) await releaseSeats();
+    onClose();
+  };
+
+  const handleSubmit = async (lockSeats = false) => {
+    if (busy) return;
+
+    const payment = {
+      paymentMode,
+      ...(paymentMode === 'pay_now'
+        ? {
+            paymentMethod,
+            ...(paymentRef.trim() ? { paymentRef: paymentRef.trim() } : {}),
+          }
+        : {}),
+    };
+    if (hold) {
+      try {
+        await submitBooking({
+          scope: hold.scope,
+          id: hold.id,
+          action: 'confirm',
+          data: payment,
+          key: bookingKey.for({ id: hold.id, payment }),
+        }).unwrap();
+        clear();
+        bookingKey.clear();
+        toast.success('Booking confirmed');
+        onClose();
+      } catch (error) {
+        if ((error as ApiError).errorCode === 'SEAT_HOLD_EXPIRED') clear();
+        report(error as ApiError);
+      }
+      return;
+    }
+    if (lockSeats && !workspace.canManageFormHold) return;
+
     if (workspace.hasSlotEnded(workspace.activeSlot, new Date())) {
       toast.error('This slot has ended. Choose a later slot or date.');
       return;
@@ -250,6 +351,7 @@ export function BookingFlowModal({
     if (
       !canCreateBooking ||
       !activeTable ||
+      !canSelectSeats ||
       !quote.currentData ||
       quote.isFetching ||
       quote.isError ||
@@ -313,16 +415,10 @@ export function BookingFlowModal({
             gameFormatId: activeFormat,
             skillLevelId: activeLevel,
           }),
-      paymentMode,
-      ...(paymentMode === 'pay_now'
-        ? {
-            paymentMethod,
-            ...(paymentRef.trim() ? { paymentRef: paymentRef.trim() } : {}),
-          }
-        : {}),
+      ...(lockSeats ? { hold: true, formHold: true } : payment),
     };
     try {
-      await submitBooking({
+      const booking = await submitBooking({
         scope,
         data,
         id: joinId ?? undefined,
@@ -330,6 +426,27 @@ export function BookingFlowModal({
         key: bookingKey.for({ scope, joinId, data }),
       }).unwrap();
       bookingKey.clear();
+      if (lockSeats && booking.formHoldToken && booking.holdExpiresAt) {
+        setTableId(activeTable.id);
+        setFormat(activeFormat ?? '');
+        setSkill(activeLevel ?? '');
+        start({
+          scope,
+          id: booking.id,
+          token: booking.formHoldToken,
+          expiresAt: booking.holdExpiresAt,
+          tableName: activeTable.name,
+          playerName: booking.customerName,
+          positions: booking.seatPositions,
+          amountMinorUnits: booking.amountMinorUnits,
+        });
+        toast.success('Seats locked');
+        return;
+      }
+      if (lockSeats) {
+        toast.error('The server did not return a renewable seat lock.');
+        return;
+      }
       toast.success('Booking confirmed');
       onClose();
     } catch (error) {
@@ -341,212 +458,301 @@ export function BookingFlowModal({
     <>
       <Modal
         open={open}
-        onClose={onClose}
+        onClose={() => void handleClose()}
         title="New Table Booking"
         subtitle="Pick date, slot, available table, seats, and player details."
         maxWidthClass="max-w-3xl"
       >
         <div className="space-y-4">
-          {/* 1. Schedule & Table */}
-          <div className="space-y-3 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-muted)]/40 p-3.5">
-            <p className="typo-label text-[var(--color-primary)]">
-              1. Schedule & Table
-            </p>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <FormField label="Booking Date">
-                <DateTimeButton
-                  mode="date"
-                  value={workspace.date}
-                  onChange={setDate}
-                  className="w-full justify-between"
-                />
-              </FormField>
-              <FormField label="3-Hour Slot">
-                <Dropdown
-                  fullWidth
-                  value={workspace.selectedSlotId}
-                  onChange={setSlotId}
-                  options={slots.map((s) => ({
-                    label: `${s.start} – ${s.end}`,
-                    value: s.id,
-                  }))}
-                />
-              </FormField>
+          {hold && (
+            <div
+              className="rounded-[var(--radius-md)] bg-[var(--color-warning-soft)] px-3 py-2 text-sm"
+              role="status"
+            >
+              <SeatHoldMessage
+                playerName={hold.playerName}
+                seatCount={hold.positions.length}
+              />
             </div>
-
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <FormField label="Book Table">
-                <Dropdown
-                  fullWidth
-                  value={flow}
-                  onChange={(v) => {
-                    const nextFlow = v as BookingFlowType;
-                    setFlow(nextFlow);
-                    if (nextFlow === 'open_join' && liveTable?.session) {
-                      setFormat(liveTable.session.gameFormatId);
-                      setSkill(liveTable.session.skillLevelId);
-                    }
-                  }}
-                  options={[
-                    { label: 'Join Table', value: 'open_join' },
-                    { label: 'Host Table', value: 'open_host' },
-                    { label: 'Private Table (All 4)', value: 'private' },
-                  ]}
-                />
-              </FormField>
-
-              <FormField label="Available Table">
-                <Dropdown
-                  fullWidth
-                  searchable
-                  value={activeTable?.id ?? ''}
-                  onChange={handleSelectTable}
-                  placeholder="No tables available for this flow"
-                  options={availableTables.map((t) => {
-                    const free = t.seats.filter(
-                      (s) => s.status === 'free',
-                    ).length;
-                    const isVip =
-                      t.isVip ??
-                      (t.areaId === 'vip-suite' ||
-                        t.name.toLowerCase().includes('vip'));
-                    return {
-                      label: `${t.name} (${free}/${t.seats.length} free${isVip ? ' • VIP' : ''})`,
-                      value: t.id,
-                      description: t.areaName,
-                    };
-                  })}
-                />
-              </FormField>
-            </div>
-          </div>
-
-          {/* 2. Game & Seats */}
-          <div className="space-y-3 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-muted)]/40 p-3.5">
-            <p className="typo-label text-[var(--color-primary)]">
-              2. Seats, Format & Difficulty
-            </p>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <FormField label="No. of Seats">
-                <Input
-                  type="number"
-                  min={1}
-                  max={Math.max(1, freeCount)}
-                  disabled={flow === 'private' || !activeTable}
-                  value={count}
-                  onChange={(e) => setSeatCount(Number(e.target.value) || 1)}
-                />
-              </FormField>
-
-              <FormField label="Game Format">
-                <Dropdown
-                  fullWidth
-                  value={activeFormat ?? ''}
-                  onChange={setFormat}
-                  options={formatOptions}
-                />
-              </FormField>
-
-              <FormField label="Difficulty Level">
-                <Dropdown
-                  fullWidth
-                  value={activeLevel ?? ''}
-                  onChange={setSkill}
-                  options={levelOptions}
-                />
-              </FormField>
-            </div>
-
-            {!isFirstBooking && activeTable && (
-              <div className="space-y-2">
-                <p className="typo-caption rounded-[var(--radius-sm)] bg-[var(--bg-surface)] px-3 py-1.5">
-                  Hosted table format & difficulty:{' '}
-                  <span className="font-semibold text-[var(--text-primary)]">
-                    {activeTable.format} •{' '}
-                    {activeTable.skillLevel ?? 'Intermediate'}
-                  </span>
-                </p>
-                {hasJoinMismatch && (
-                  <div className="flex items-start gap-2 rounded-[var(--radius-sm)] border border-[var(--color-warning)]/40 bg-[var(--color-warning-soft)] px-3 py-2 text-xs text-[var(--color-warning)]">
-                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                    <span>
-                      Format or difficulty mismatch with {activeTable.name} (
-                      {activeTable.format} •{' '}
-                      {activeTable.skillLevel ?? 'Intermediate'}). You can still
-                      create this booking.
-                    </span>
+          )}
+          {otherHolds.length > 0 && (
+            <ul
+              aria-live="polite"
+              className="space-y-1 rounded-[var(--radius-md)] bg-[var(--color-warning-soft)] px-3 py-2 text-sm"
+            >
+              {otherHolds.map((booking) => (
+                <li key={booking.bookingId}>
+                  <SeatHoldMessage
+                    playerName={booking.playerName}
+                    seatCount={booking.seatCount}
+                  />
+                </li>
+              ))}
+            </ul>
+          )}
+          <fieldset
+            disabled={!!hold || busy}
+            className="m-0 min-w-0 space-y-4 border-0 p-0"
+          >
+            {/* 3. Player / Customer */}
+            <div className="space-y-3 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-muted)]/40 p-3.5">
+              <p className="typo-label text-[var(--color-primary)]">
+                1. Customer Details
+              </p>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <FormField
+                  label="Customer Phone"
+                  required={isAdvanceBooking}
+                  hint={
+                    isAdvanceBooking
+                      ? 'Required (+91 + 10 digits) for future slots or dates.'
+                      : 'Optional for offline walk-in in current slot; enter 10 digits to lookup.'
+                  }
+                >
+                  <div className="flex min-w-0 items-center gap-2">
+                    <div className="min-w-0 flex-1">
+                      <PhoneInput
+                        value={phone}
+                        onChange={(next) => {
+                          setPhone(next);
+                          setCustomer(null);
+                          if (isValidTenDigitPhone(next)) {
+                            void handlePhoneLookup(next);
+                          }
+                        }}
+                      />
+                    </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      className="shrink-0"
+                      disabled={
+                        !isValidTenDigitPhone(phone) || lookingUp.isFetching
+                      }
+                      onClick={() => void handlePhoneLookup()}
+                    >
+                      Lookup
+                    </Button>
                   </div>
-                )}
-              </div>
-            )}
-          </div>
+                </FormField>
 
-          {/* 3. Player / Customer */}
-          <div className="space-y-3 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-muted)]/40 p-3.5">
-            <p className="typo-label text-[var(--color-primary)]">
-              3. Customer Details
-            </p>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <FormField
-                label="Customer Phone"
-                required={isAdvanceBooking}
-                hint={
-                  isAdvanceBooking
-                    ? 'Required (+91 + 10 digits) for future slots or dates.'
-                    : 'Optional for offline walk-in in current slot; enter 10 digits to lookup.'
-                }
-              >
-                <div className="flex min-w-0 items-center gap-2">
-                  <div className="min-w-0 flex-1">
-                    <PhoneInput
-                      value={phone}
-                      onChange={(next) => {
-                        setPhone(next);
-                        setCustomerId('');
-                        if (isValidTenDigitPhone(next)) {
-                          void handlePhoneLookup(next);
-                        }
+                <FormField label="Player / Host Name" required>
+                  <div className="flex min-w-0 items-center gap-2">
+                    <Input
+                      type="text"
+                      placeholder="Enter any player name..."
+                      value={playerName}
+                      onChange={(e) => {
+                        setPlayerName(e.target.value);
+                        setCustomer(null);
                       }}
                     />
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      className="shrink-0"
+                      onClick={() => openQuickCustomerPopup(phone)}
+                      title="Add new customer"
+                    >
+                      <UserPlus className="h-3.5 w-3.5" />
+                    </Button>
                   </div>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="secondary"
-                    className="shrink-0"
-                    disabled={!isValidTenDigitPhone(phone) || lookingUp.isFetching}
-                    onClick={() => void handlePhoneLookup()}
-                  >
-                    Lookup
-                  </Button>
-                </div>
-              </FormField>
+                </FormField>
+              </div>
+            </div>
 
-              <FormField label="Player / Host Name" required>
-                <div className="flex min-w-0 items-center gap-2">
+            {/* 2. Schedule & Table */}
+            <div className="space-y-3 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-muted)]/40 p-3.5">
+              <p className="typo-label text-[var(--color-primary)]">
+                2. Schedule & Table
+              </p>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <FormField label="Booking Date">
+                  <DateTimeButton
+                    mode="date"
+                    value={workspace.date}
+                    onChange={setDate}
+                    className="w-full justify-between"
+                  />
+                </FormField>
+                <FormField label="3-Hour Slot">
+                  <Dropdown
+                    fullWidth
+                    value={workspace.selectedSlotId}
+                    onChange={setSlotId}
+                    options={slots.map((s) => ({
+                      label: `${s.start} – ${s.end}`,
+                      value: s.id,
+                    }))}
+                  />
+                </FormField>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <FormField label="Book Table">
+                  <Dropdown
+                    fullWidth
+                    value={flow}
+                    onChange={(v) => {
+                      const nextFlow = v as BookingFlowType;
+                      setFlow(nextFlow);
+                      if (nextFlow === 'open_join' && liveTable?.session) {
+                        setFormat(liveTable.session.gameFormatId);
+                        setSkill(liveTable.session.skillLevelId);
+                      }
+                    }}
+                    options={[
+                      { label: 'Join Table', value: 'open_join' },
+                      { label: 'Host Table', value: 'open_host' },
+                      { label: 'Private Table (All 4)', value: 'private' },
+                    ]}
+                  />
+                </FormField>
+
+                <FormField label="Available Table">
+                  <Dropdown
+                    fullWidth
+                    searchable
+                    value={activeTable?.id ?? ''}
+                    onChange={handleSelectTable}
+                    placeholder={
+                      requestedTable?.name ??
+                      'No tables available for this flow'
+                    }
+                    options={availableTables.map((t) => {
+                      const free = t.seats.filter(
+                        (s) => s.status === 'free',
+                      ).length;
+                      const isVip =
+                        t.isVip ??
+                        (t.areaId === 'vip-suite' ||
+                          t.name.toLowerCase().includes('vip'));
+                      return {
+                        label: `${t.name} (${free}/${t.seats.length} free${isVip ? ' • VIP' : ''})`,
+                        value: t.id,
+                        description: t.areaName,
+                      };
+                    })}
+                  />
+                </FormField>
+              </div>
+            </div>
+
+            {/* 2. Game & Seats */}
+            <div className="space-y-3 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-muted)]/40 p-3.5">
+              <p className="typo-label text-[var(--color-primary)]">
+                3. Seats, Format & Difficulty
+              </p>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <FormField label="No. of Seats">
                   <Input
-                    type="text"
-                    placeholder="Enter any player name..."
-                    value={playerName}
+                    type="number"
+                    min={1}
+                    max={Math.max(1, freeCount)}
+                    disabled={flow === 'private' || !activeTable}
+                    value={
+                      hold
+                        ? hold.positions.length
+                        : !activeTable
+                          ? ''
+                          : flow === 'private'
+                            ? freeCount
+                            : seatCount
+                    }
                     onChange={(e) => {
-                      setPlayerName(e.target.value);
-                      setCustomerId('');
+                      const raw = e.target.value;
+                      if (raw === '') {
+                        setSeatCount('');
+                        return;
+                      }
+                      const num = Number(raw);
+                      if (!Number.isNaN(num)) {
+                        setSeatCount(
+                          String(
+                            Math.min(Math.max(1, num), Math.max(1, freeCount)),
+                          ),
+                        );
+                      }
+                    }}
+                    onBlur={() => {
+                      if (seatCount === '' || Number(seatCount) < 1) {
+                        setSeatCount('1');
+                      }
                     }}
                   />
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="secondary"
-                    className="shrink-0"
-                    onClick={() => openQuickCustomerPopup(phone)}
-                    title="Add new customer"
-                  >
-                    <UserPlus className="h-3.5 w-3.5" />
-                  </Button>
+                </FormField>
+
+                <FormField label="Game Format">
+                  <Dropdown
+                    fullWidth
+                    value={activeFormat ?? ''}
+                    onChange={setFormat}
+                    options={formatOptions}
+                  />
+                </FormField>
+
+                <FormField label="Difficulty Level">
+                  <Dropdown
+                    fullWidth
+                    value={activeLevel ?? ''}
+                    onChange={setSkill}
+                    options={levelOptions}
+                  />
+                </FormField>
+              </div>
+
+              {hostedSession && (
+                <div className="space-y-2">
+                  <div className="typo-caption space-y-1 rounded-[var(--radius-sm)] bg-[var(--bg-surface)] px-3 py-1.5">
+                    <p>
+                      Hosted table format & difficulty:{' '}
+                      <span className="font-semibold text-[var(--text-primary)]">
+                        {workspace.formats.find(
+                          ({ id }) => id === hostedSession.gameFormatId,
+                        )?.name ?? 'Unavailable'}{' '}
+                        •{' '}
+                        {workspace.levels.find(
+                          ({ id }) => id === hostedSession.skillLevelId,
+                        )?.name ?? 'Unavailable'}
+                      </span>
+                    </p>
+                    {customer && (
+                      <p>
+                        Customer preferences:{' '}
+                        <span className="font-semibold text-[var(--text-primary)]">
+                          {customer.preferredFormatId
+                            ? (workspace.formats.find(
+                                ({ id }) => id === customer.preferredFormatId,
+                              )?.name ?? 'Unavailable')
+                            : 'Not set'}{' '}
+                          •{' '}
+                          {customer.skillLevelId
+                            ? (workspace.levels.find(
+                                ({ id }) => id === customer.skillLevelId,
+                              )?.name ?? 'Unavailable')
+                            : 'Not set'}
+                        </span>
+                      </p>
+                    )}
+                  </div>
+                  {customerDifferences.length > 0 && (
+                    <div className="flex items-start gap-2 rounded-[var(--radius-sm)] border border-[var(--color-warning)]/40 bg-[var(--color-warning-soft)] px-3 py-2 text-xs text-[var(--color-warning)]">
+                      <AlertTriangle
+                        aria-hidden="true"
+                        className="mt-0.5 h-3.5 w-3.5 shrink-0"
+                      />
+                      <span>
+                        Customer preferences differ from the hosted table for{' '}
+                        {customerDifferences.join(' and ')}.
+                      </span>
+                    </div>
+                  )}
                 </div>
-              </FormField>
+              )}
             </div>
-          </div>
+          </fieldset>
 
           {/* 4. Payment Option */}
           <div className="space-y-3 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-muted)]/40 p-3.5">
@@ -609,7 +815,16 @@ export function BookingFlowModal({
           {/* Summary & Actions */}
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-3.5 py-2.5">
             <div className="text-xs text-[var(--text-secondary)]">
-              {activeTable ? (
+              {hold ? (
+                <span className="font-semibold text-[var(--text-primary)]">
+                  {hold.tableName} • {hold.positions.length}{' '}
+                  {hold.positions.length === 1 ? 'seat' : 'seats'}
+                  {hold.amountMinorUnits !== null &&
+                    ` • ${formatPrice(hold.amountMinorUnits)}`}
+                </span>
+              ) : activeTable && !canSelectSeats ? (
+                `Only ${freeCount} ${freeCount === 1 ? 'seat is' : 'seats are'} free in this slot.`
+              ) : activeTable ? (
                 <>
                   <span className="font-semibold text-[var(--text-primary)]">
                     {activeTable.name}
@@ -625,6 +840,8 @@ export function BookingFlowModal({
                 </>
               ) : hasEnded ? (
                 'This slot has ended. Choose a later slot or date.'
+              ) : requestedTableIsFull ? (
+                'All seats are currently booked or locked.'
               ) : tableId && availableTables.length > 0 ? (
                 'The selected table is unavailable. Choose another table.'
               ) : (
@@ -632,19 +849,52 @@ export function BookingFlowModal({
               )}
             </div>
             <div className="flex items-center gap-2">
-              <Button type="button" variant="secondary" onClick={onClose}>
-                Cancel
-              </Button>
               <Button
                 type="button"
-                onClick={handleSubmit}
+                variant="secondary"
+                onClick={() => void handleClose()}
+                disabled={busy}
+              >
+                Cancel
+              </Button>
+              {hold ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => void releaseSeats()}
+                  disabled={busy}
+                >
+                  {isReleasing ? 'Releasing…' : 'Release Seats'}
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => void handleSubmit(true)}
+                  disabled={
+                    busy ||
+                    !canCreateBooking ||
+                    !workspace.canManageFormHold ||
+                    !canSelectSeats ||
+                    !quote.currentData ||
+                    quote.isFetching ||
+                    quote.isError
+                  }
+                >
+                  Lock Seats
+                </Button>
+              )}
+              <Button
+                type="button"
+                onClick={() => void handleSubmit()}
                 disabled={
+                  busy ||
                   !canCreateBooking ||
-                  !activeTable ||
-                  !quote.currentData ||
-                  quote.isFetching ||
-                  quote.isError ||
-                  saving.isLoading
+                  (!hold &&
+                    (!canSelectSeats ||
+                      !quote.currentData ||
+                      quote.isFetching ||
+                      quote.isError))
                 }
               >
                 Confirm Booking

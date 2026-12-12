@@ -88,6 +88,7 @@ export default function BookingsScreen() {
     openModalForTable,
     tableDetails,
     closeTableDetails,
+    showBookingForm,
     closeModal,
     setFormat,
     setSkill,
@@ -473,6 +474,7 @@ export default function BookingsScreen() {
           selection={tableDetails}
           slot={slots.find(({ id }) => id === tableDetails.slotId)}
           onClose={closeTableDetails}
+          onOpenBooking={() => showBookingForm(tableDetails)}
         />
       )}
 

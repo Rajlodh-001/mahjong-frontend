@@ -5,6 +5,7 @@ import {
   Badge,
   Button,
   DataTable,
+  Dropdown,
   FormField,
   Input,
   Modal,
@@ -13,12 +14,31 @@ import {
   isValidTenDigitPhone,
   type DataTableColumn,
 } from '@/components';
+import { bookingsApi, type Option } from '@/modules/bookings/api/bookingsApi';
 import { useTenantAccess } from '@/modules/access/hooks/useTenantAccess';
 import {
   customersApi,
   type Customer,
 } from '@/modules/customers/api/customersApi';
 import { useSubmissionKey } from '@/lib/http/submissionKey';
+
+function preferenceOptions(options: Option[], selected: string | null) {
+  const current = options.find(({ id }) => id === selected);
+  return [
+    { label: 'Not set', value: '' },
+    ...options
+      .filter(({ isActive }) => isActive !== false)
+      .map(({ id, name }) => ({ label: name, value: id })),
+    ...(selected && (!current || current.isActive === false)
+      ? [
+          {
+            label: current ? `${current.name} (inactive)` : 'Unavailable',
+            value: selected,
+          },
+        ]
+      : []),
+  ];
+}
 
 export default function CustomersScreen() {
   const access = useTenantAccess();
@@ -29,6 +49,8 @@ export default function CustomersScreen() {
   const [dialog, setDialog] = useState<{
     scopeKey: string;
     customer?: Customer;
+    preferredFormatId: string | null;
+    skillLevelId: string | null;
   }>();
   const [phoneInput, setPhoneInput] = useState('');
   const open = dialog?.scopeKey === scopeKey;
@@ -49,24 +71,54 @@ export default function CustomersScreen() {
   const canUpdate =
     !!access.storeId && access.allows('update', 'CustomerProfile', 'store');
 
+  const formatsQuery = bookingsApi.useAllGameOptionsQuery(
+    { ...scope, name: 'game-formats' },
+    { skip: !access.storeId || !access.allows('read', 'GameFormat', 'store') },
+  );
+  const levelsQuery = bookingsApi.useAllGameOptionsQuery(
+    { ...scope, name: 'skill-levels' },
+    { skip: !access.storeId || !access.allows('read', 'SkillLevel', 'store') },
+  );
+  const formats = formatsQuery.currentData ?? [];
+  const levels = levelsQuery.currentData ?? [];
+
   const saveCustomer = async (form: FormData) => {
     const displayName = String(form.get('displayName')).trim();
     const email = String(form.get('email')).trim();
-    if (!displayName || busy) return;
+    if (!open || !dialog || !displayName || busy) return;
+    const { preferredFormatId, skillLevelId } = dialog;
+    const preferences = {
+      ...(preferredFormatId !== (editing?.preferredFormatId ?? null)
+        ? { preferredFormatId }
+        : {}),
+      ...(skillLevelId !== (editing?.skillLevelId ?? null)
+        ? { skillLevelId }
+        : {}),
+    };
     try {
       if (editing && canUpdate) {
-        await update({
-          scope,
-          id: editing.id,
-          data: { displayName, email: email || null },
-        }).unwrap();
+        const data = {
+          ...(displayName !== editing.displayName ? { displayName } : {}),
+          ...((email || null) !== editing.email
+            ? { email: email || null }
+            : {}),
+          ...preferences,
+        };
+        if (Object.keys(data).length > 0) {
+          await update({ scope, id: editing.id, data }).unwrap();
+        }
       } else if (!editing && canCreate) {
         const phone = phoneInput.trim();
         if (!isValidTenDigitPhone(phone)) {
           toast.error('Enter a valid country code and 10-digit phone number');
           return;
         }
-        const data = { displayName, phone, ...(email ? { email } : {}) };
+        const data = {
+          displayName,
+          phone,
+          ...(email ? { email } : {}),
+          ...preferences,
+        };
         await create({ scope, data, key: key.for({ scope, data }) }).unwrap();
         key.clear();
         setPaging({ scopeKey, page: 1 });
@@ -97,10 +149,14 @@ export default function CustomersScreen() {
     {
       key: 'pref',
       header: 'Format & Skill',
-      render: () => (
-        <div className="flex gap-1.5">
-          <Badge tone="accent">—</Badge>
-          <Badge tone="neutral">—</Badge>
+      render: (c) => (
+        <div className="flex flex-wrap gap-1.5">
+          <Badge tone="accent">
+            {formats.find(({ id }) => id === c.preferredFormatId)?.name ?? '—'}
+          </Badge>
+          <Badge tone="neutral">
+            {levels.find(({ id }) => id === c.skillLevelId)?.name ?? '—'}
+          </Badge>
         </div>
       ),
     },
@@ -132,7 +188,14 @@ export default function CustomersScreen() {
             <Button
               size="sm"
               variant="secondary"
-              onClick={() => setDialog({ scopeKey, customer: c })}
+              onClick={() =>
+                setDialog({
+                  scopeKey,
+                  customer: c,
+                  preferredFormatId: c.preferredFormatId ?? null,
+                  skillLevelId: c.skillLevelId ?? null,
+                })
+              }
             >
               <Edit2 className="h-3.5 w-3.5" />
               Edit
@@ -154,7 +217,11 @@ export default function CustomersScreen() {
               size="sm"
               onClick={() => {
                 setPhoneInput('');
-                setDialog({ scopeKey });
+                setDialog({
+                  scopeKey,
+                  preferredFormatId: null,
+                  skillLevelId: null,
+                });
               }}
             >
               <Plus className="h-3.5 w-3.5" />
@@ -219,6 +286,34 @@ export default function CustomersScreen() {
               defaultValue={editing?.email ?? ''}
             />
           </FormField>
+          {open && dialog && (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <FormField label="Preferred Game Format">
+                <Dropdown
+                  fullWidth
+                  ariaLabel="Preferred Game Format"
+                  value={dialog.preferredFormatId ?? ''}
+                  onChange={(value) =>
+                    setDialog({ ...dialog, preferredFormatId: value || null })
+                  }
+                  options={preferenceOptions(formats, dialog.preferredFormatId)}
+                  disabled={!formatsQuery.currentData || busy}
+                />
+              </FormField>
+              <FormField label="Difficulty Level">
+                <Dropdown
+                  fullWidth
+                  ariaLabel="Difficulty Level"
+                  value={dialog.skillLevelId ?? ''}
+                  onChange={(value) =>
+                    setDialog({ ...dialog, skillLevelId: value || null })
+                  }
+                  options={preferenceOptions(levels, dialog.skillLevelId)}
+                  disabled={!levelsQuery.currentData || busy}
+                />
+              </FormField>
+            </div>
+          )}
           <div className="flex justify-end gap-2 pt-2">
             <Button
               type="button"
